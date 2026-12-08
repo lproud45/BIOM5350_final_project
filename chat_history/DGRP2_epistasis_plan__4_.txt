@@ -1,0 +1,1254 @@
+DGRP2 epistasis plan (4)
+========================
+
+ChatGPT:
+That is genuinely exciting. Your interpretation is correct: the five strongest interactions in your output all pass the Bonferroni threshold of approximately (7.5 \times 10^{-11}), based on the 665,231,050 possible SNP pairs in the scan.
+
+
+
+SNP pair
+Interaction coefficient
+P-value
+
+
+
+2L: 8,838,929 × 2R: 17,951,677
+8.94
+(1.60 \times 10^{-11})
+
+
+2L: 8,838,929 × 3L: 9,559,963
+-9.61
+(1.83 \times 10^{-11})
+
+
+2L: 8,227,202 × 2L: 8,838,929
+9.06
+(2.07 \times 10^{-11})
+
+
+2L: 8,838,929 × 2R: 11,464,550
+8.71
+(4.53 \times 10^{-11})
+
+
+2L: 8,838,929 × 3L: 9,115,079
+9.02
+(5.15 \times 10^{-11})
+
+
+One thing that immediately stands out is that the SNP at 2L: 8,838,929 occurs in all five of these interactions. In fact, it appears repeatedly throughout your top 20. That makes it a particularly interesting locus to investigate.
+There are two important qualifications before we interpret this biologically:
+
+The Bonferroni threshold is based on the total number of possible pairs, not necessarily the number of valid tests PLINK actually performed. This is a conservative denominator, which is appropriate here.
+These are statistical interaction signals, not yet evidence that the two variants interact through a particular molecular mechanism. Population structure, correlated genotypes, and unusual genotype combinations are all worth investigating, especially given the relatively small sample of 193 lines.
+
+First, let's quantify the strongest signals in R
+I'd make the Bonferroni threshold explicit in the analysis, rather than relying on visual inspection:
+n_tests <- 665231050
+bonferroni_threshold <- 0.05 / n_tests
+
+bonferroni_threshold
+
+Then extract all interactions that pass it:
+bonferroni_hits <- interactions %>%
+  filter(P < bonferroni_threshold) %>%
+  arrange(P) %>%
+  select(CHR1, SNP1, CHR2, SNP2, BETA_INT, STAT, P)
+
+bonferroni_hits
+nrow(bonferroni_hits)
+
+And quantify how often each SNP appears among the strongest interactions:
+top20_snps <- bind_rows(
+  interactions %>%
+    arrange(P) %>%
+    slice_head(n = 20) %>%
+    transmute(CHR = CHR1, SNP = SNP1),
+
+  interactions %>%
+    arrange(P) %>%
+    slice_head(n = 20) %>%
+    transmute(CHR = CHR2, SNP = SNP2)
+) %>%
+  count(CHR, SNP, sort = TRUE)
+
+top20_snps %>%
+  slice_head(n = 15)
+
+One detail about your summary table
+The N_SIG column is not counting Bonferroni-significant interactions. It reflects PLINK's less stringent interaction-reporting threshold (--epi2, which defaults to 0.01). So, for example, the 6,462 reported for 2L: 8,838,929 does not mean that SNP has 6,462 genome-wide significant interactions.
+Also, the X8 and X9 columns filled with NA are just extra empty columns in the files. They can be safely removed.
+My suggestion for the next step: let's investigate 2L: 8,838,929. I'd like to establish whether its repeated appearance reflects a genuinely interesting interaction pattern or something about its genotype distribution in these 193 lines. We can start by looking at its allele frequency and the genotype combinations for its strongest interaction.
+
+You:
+Let's make the manhattan plot showing the most significant P value assigned to any SNP with the bonfernoni score as a red horizontal line genome wide
+
+ChatGPT:
+Yes. We'll make a Manhattan-style plot with one point per SNP, where each point represents the smallest P-value from any reported interaction involving that SNP. The red horizontal line will mark the Bonferroni threshold:
+[
+P = \frac{0.05}{665{,}231{,}050} \approx 7.52 \times 10^{-11}
+]
+One important interpretation detail: because your PLINK output only reports interactions with (P \leq 10^{-4}), this plot shows the strongest reported interaction for each SNP, not necessarily its strongest interaction across every tested pair. We'll make that clear in the figure.
+We'll use the .bim file to get physical positions and chromosome-arm coordinates, rather than relying on SNP-name parsing.
+1. Prepare the strongest interaction per SNP
+First, create a table that considers each interaction from both SNPs' perspectives. For example, if SNP A interacts with SNP B, that P-value contributes to the minimum P-value for both A and B.
+library(tidyverse)
+
+best_per_snp <- bind_rows(
+  interactions %>%
+    transmute(
+      CHR = CHR1,
+      SNP = SNP1,
+      partner_chr = CHR2,
+      partner_snp = SNP2,
+      P
+    ),
+
+  interactions %>%
+    transmute(
+      CHR = CHR2,
+      SNP = SNP2,
+      partner_chr = CHR1,
+      partner_snp = SNP1,
+      P
+    )
+) %>%
+  group_by(CHR, SNP) %>%
+  slice_min(P, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  mutate(logP = -log10(P))
+
+This gives us one row per SNP that appears in at least one reported interaction.
+2. Add genomic positions
+Read the PLINK BIM file. It contains the chromosome, SNP ID and base-pair position for every SNP in your pruned dataset.
+bim <- read_table(
+  "../data/dgrp2_lifespan_pruned.bim",
+  col_names = c("CHR", "SNP", "CM", "BP", "A1", "A2"),
+  col_types = cols(
+    CHR = col_character(),
+    SNP = col_character(),
+    CM = col_double(),
+    BP = col_double(),
+    A1 = col_character(),
+    A2 = col_character()
+  ),
+  show_col_types = FALSE
+)
+
+Join the positions to our interaction results:
+plot_data <- best_per_snp %>%
+  left_join(
+    bim %>% select(CHR, SNP, BP),
+    by = c("CHR", "SNP")
+  )
+
+Now calculate cumulative chromosome coordinates so the four chromosome arms appear consecutively along the x-axis.
+chr_lengths <- bim %>%
+  group_by(CHR) %>%
+  summarise(chr_length = max(BP), .groups = "drop") %>%
+  mutate(
+    CHR = factor(CHR, levels = c("2L", "2R", "3L", "3R"))
+  ) %>%
+  arrange(CHR) %>%
+  mutate(offset = lag(cumsum(chr_length), default = 0))
+
+plot_data <- plot_data %>%
+  left_join(chr_lengths, by = "CHR") %>%
+  mutate(
+    genome_pos = BP + offset,
+    CHR = factor(CHR, levels = c("2L", "2R", "3L", "3R"))
+  )
+
+3. Make the Manhattan plot
+bonferroni_threshold <- 0.05 / 665231050
+
+axis_data <- chr_lengths %>%
+  mutate(
+    center = offset + chr_length / 2
+  )
+
+manhattan <- ggplot(
+  plot_data,
+  aes(x = genome_pos, y = logP, color = CHR)
+) +
+  geom_point(alpha = 0.65, size = 0.8) +
+  geom_hline(
+    yintercept = -log10(bonferroni_threshold),
+    color = "red",
+    linewidth = 0.8
+  ) +
+  scale_x_continuous(
+    breaks = axis_data$center,
+    labels = axis_data$CHR,
+    expand = expansion(mult = c(0.01, 0.01))
+  ) +
+  scale_color_manual(
+    values = c(
+      "2L" = "#4E79A7",
+      "2R" = "#59A14F",
+      "3L" = "#F28E2B",
+      "3R" = "#B07AA1"
+    )
+  ) +
+  labs(
+    title = "Pairwise epistatic interactions and lifespan",
+    subtitle = "Most significant reported interaction involving each SNP",
+    x = "Chromosome arm",
+    y = expression(-log[10](P)),
+    color = "Chromosome",
+    caption = paste0(
+      "Red line: Bonferroni threshold = ",
+      format(bonferroni_threshold, scientific = TRUE, digits = 3),
+      ". Only interactions with P ≤ 1 × 10⁻⁴ were retained."
+    )
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(size = 11),
+    plot.title = element_text(face = "bold")
+  )
+
+manhattan
+
+You should see the five Bonferroni-significant signals above the red line, including the particularly interesting cluster associated with 2L: 8,838,929.
+4. Save the figure
+ggsave(
+  "../figures/epistasis_manhattan.pdf",
+  manhattan,
+  width = 11,
+  height = 5
+)
+
+One interpretive caveat: this plot will contain only SNPs appearing in at least one interaction passing the PLINK reporting cutoff. SNPs without a reported interaction are absent, not necessarily devoid of interactions. The distinction matters when describing the figure in your project.
+Once you've run this, I'd like to see the plot. We can then decide whether to label the strongest SNPs, particularly 2L: 8,838,929.
+
+You:
+What stat represents the strength of the relationship of the SNP pair to the phenotype? Should i be showing a differnt stat with the P value to determine the significance of that interaction?
+
+ChatGPT:
+Yes, and this is a really important distinction. Your PLINK output contains three statistics that tell you different things about each interaction:
+
+
+
+Statistic
+What it tells you
+Interpretation
+
+
+
+BETA_INT
+Estimated interaction effect
+Direction and magnitude of the interaction coefficient
+
+
+STAT
+Test statistic (approximately a 1-df chi-square statistic in this output)
+Strength of evidence against no interaction
+
+
+P
+P-value associated with the test
+Statistical significance of the interaction
+
+
+1. Which statistic represents interaction strength?
+BETA_INT is the effect-size estimate.
+In a regression model with two SNPs, the interaction term represents the additional effect associated with their joint genotype, beyond the individual SNP effects.
+Conceptually:
+[
+Y = \beta_0 + \beta_1 SNP_1 + \beta_2 SNP_2 +
+\beta_3(SNP_1 \times SNP_2) + \epsilon
+]
+Here, BETA_INT estimates (\beta_3).
+
+Positive BETA_INT: the joint effect is positive relative to what would be expected from the individual SNP effects.
+Negative BETA_INT: the joint effect is negative relative to that expectation.
+Larger absolute values indicate larger estimated interaction effects, although their biological interpretation depends on genotype coding and the phenotype scale.
+
+For example, your strongest interaction:
+
+
+
+SNP pair
+BETA_INT
+P
+
+
+
+2L: 8,838,929 × 2R: 17,951,677
+8.94
+1.60 × 10⁻¹¹
+
+
+This suggests a positive interaction coefficient of approximately 8.94 lifespan units under PLINK's coding.
+2. Should the Manhattan plot show P-values or effect sizes?
+I'd keep the Manhattan plot as it is, with:
+
+Y-axis: (-\log_{10}(P))
+Red horizontal line: Bonferroni significance threshold
+X-axis: genomic position
+Each point: the most significant reported interaction involving that SNP.
+
+The Manhattan plot is specifically intended to show statistical evidence, not effect size. The P-value is therefore the appropriate quantity for its vertical axis.
+I would make a separate plot showing BETA_INT for the strongest interactions. That would let you distinguish interactions with strong statistical evidence from those with large estimated effects.
+3. One thing I'd be careful about
+A large absolute BETA_INT does not necessarily mean a particularly convincing interaction. Effect estimates can be inflated when sample sizes are small or particular genotype combinations are rare.
+You have 193 lines, so I'd be interested in looking at the genotype combinations underlying the strongest interactions. That would help establish whether the estimates are supported by reasonable numbers of lines in each genotype class.
+My recommendation: keep the Manhattan plot based on P-values, and create a complementary interaction-effect plot using BETA_INT. Together, these will show both the statistical evidence and estimated magnitude of the interactions.
+
+You:
+okay let's do that. 2 plots one for p value one for Beta score
+
+ChatGPT:
+Perfect. I'd make the two plots share exactly the same genomic coordinates, so they're directly comparable.
+
+Significance plot: (-\log_{10}(P)), with the red Bonferroni threshold.
+Effect-size plot: BETA_INT, with positive and negative interaction coefficients shown on opposite sides of zero.
+
+We'll use the same plot_data from the previous step, where each SNP is represented by its most significant reported interaction.
+1. Prepare the shared plotting data
+One small improvement: for the effect-size plot, we want the BETA_INT belonging to the interaction with the smallest P-value for each SNP. That's already retained in best_per_snp.
+bonferroni_threshold <- 0.05 / 665231050
+
+plot_data <- best_per_snp %>%
+  left_join(
+    bim %>% select(CHR, SNP, BP),
+    by = c("CHR", "SNP")
+  ) %>%
+  left_join(
+    chr_lengths %>% select(CHR, offset),
+    by = "CHR"
+  ) %>%
+  mutate(
+    genome_pos = BP + offset,
+    logP = -log10(P),
+    CHR = factor(CHR, levels = c("2L", "2R", "3L", "3R"))
+  )
+
+2. Plot 1: Statistical significance
+P-value
+p_manhattan <- ggplot(
+  plot_data,
+  aes(x = genome_pos, y = logP, color = CHR)
+) +
+  geom_point(alpha = 0.65, size = 0.8) +
+  geom_hline(
+    yintercept = -log10(bonferroni_threshold),
+    color = "red",
+    linewidth = 0.8
+  ) +
+  scale_x_continuous(
+    breaks = axis_data$center,
+    labels = axis_data$CHR,
+    expand = expansion(mult = c(0.01, 0.01))
+  ) +
+  scale_color_manual(
+    values = c(
+      "2L" = "#4E79A7",
+      "2R" = "#59A14F",
+      "3L" = "#F28E2B",
+      "3R" = "#B07AA1"
+    )
+  ) +
+  labs(
+    title = "Pairwise epistatic interaction significance",
+    subtitle = "Most significant reported interaction involving each SNP",
+    x = "Chromosome arm",
+    y = expression(-log[10](P)),
+    caption = "Red line: genome-wide Bonferroni threshold"
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )
+
+p_manhattan
+
+3. Plot 2: Interaction effect size
+Effect size
+This plot uses the same SNP positions, but the vertical axis is now the interaction coefficient.
+p_beta <- ggplot(
+  plot_data,
+  aes(x = genome_pos, y = BETA_INT, color = CHR)
+) +
+  geom_hline(
+    yintercept = 0,
+    color = "grey40",
+    linewidth = 0.5
+  ) +
+  geom_point(alpha = 0.65, size = 0.8) +
+  scale_x_continuous(
+    breaks = axis_data$center,
+    labels = axis_data$CHR,
+    expand = expansion(mult = c(0.01, 0.01))
+  ) +
+  scale_color_manual(
+    values = c(
+      "2L" = "#4E79A7",
+      "2R" = "#59A14F",
+      "3L" = "#F28E2B",
+      "3R" = "#B07AA1"
+    )
+  ) +
+  labs(
+    title = "Pairwise epistatic interaction effect sizes",
+    subtitle = "BETA_INT for the most significant reported interaction involving each SNP",
+    x = "Chromosome arm",
+    y = "Interaction coefficient (BETA_INT)"
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )
+
+p_beta
+
+4. Save both figures
+ggsave(
+  "../figures/epistasis_manhattan_pvalue.pdf",
+  p_manhattan,
+  width = 11,
+  height = 5
+)
+
+ggsave(
+  "../figures/epistasis_manhattan_beta.pdf",
+  p_beta,
+  width = 11,
+  height = 5
+)
+
+One methodological detail worth keeping in mind: the effect-size plot is not showing the average effect of each SNP. It shows the coefficient from that SNP's single most significant reported pairwise interaction. A SNP can have a large interaction coefficient but a relatively weak P-value, or vice versa.
+I'd be particularly interested in whether the prominent 2L: 8,838,929 signal stands out in both plots. That comparison will help us see whether its statistical significance is accompanied by a particularly large estimated interaction effect.
+
+You:
+okay, I don't want the base pairs to be concatonated into one long x axis.  I want to usea. facet to show the chromosme IDs. so, don't join the positions
+
+ChatGPT:
+Yes, that's cleaner. We can use faceted Manhattan plots, with one panel for each chromosome arm (2L, 2R, 3L, 3R). The x-axis will show the actual base-pair positions within each chromosome, rather than concatenating chromosome coordinates.
+We can simplify the plotting data and remove the cumulative offsets entirely.
+1. Prepare plotting data
+plot_data <- best_per_snp %>%
+  left_join(
+    bim %>% select(CHR, SNP, BP),
+    by = c("CHR", "SNP")
+  ) %>%
+  mutate(
+    logP = -log10(P),
+    CHR = factor(CHR, levels = c("2L", "2R", "3L", "3R"))
+  )
+
+2. P-value plot
+p_manhattan <- ggplot(
+  plot_data,
+  aes(x = BP, y = logP)
+) +
+  geom_point(alpha = 0.65, size = 0.8, color = "#4E79A7") +
+  geom_hline(
+    yintercept = -log10(bonferroni_threshold),
+    color = "red",
+    linewidth = 0.8
+  ) +
+  facet_wrap(~CHR, scales = "free_x", ncol = 1) +
+  labs(
+    title = "Pairwise epistatic interaction significance",
+    subtitle = "Most significant reported interaction involving each SNP",
+    x = "Position (bp)",
+    y = expression(-log[10](P)),
+    caption = "Red line: genome-wide Bonferroni threshold"
+  ) +
+  theme_classic() +
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold"),
+    plot.title = element_text(face = "bold")
+  )
+
+p_manhattan
+
+3. Effect-size plot
+p_beta <- ggplot(
+  plot_data,
+  aes(x = BP, y = BETA_INT)
+) +
+  geom_hline(
+    yintercept = 0,
+    color = "grey40",
+    linewidth = 0.5
+  ) +
+  geom_point(alpha = 0.65, size = 0.8, color = "#4E79A7") +
+  facet_wrap(~CHR, scales = "free_x", ncol = 1) +
+  labs(
+    title = "Pairwise epistatic interaction effect sizes",
+    subtitle = "BETA_INT for the most significant reported interaction involving each SNP",
+    x = "Position (bp)",
+    y = "Interaction coefficient (BETA_INT)"
+  ) +
+  theme_classic() +
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold"),
+    plot.title = element_text(face = "bold")
+  )
+
+p_beta
+
+4. Save
+ggsave("../figures/epistasis_manhattan_pvalue.pdf",
+       p_manhattan, width = 10, height = 9)
+
+ggsave("../figures/epistasis_manhattan_beta.pdf",
+       p_beta, width = 10, height = 9)
+
+I've used ncol = 1 so each chromosome arm gets its own horizontal panel. If you prefer a more compact, two-by-two layout, change it to ncol = 2.
+
+You:
+can you rewrite teh code starting from creating best_per_snp
+
+ChatGPT:
+Absolutely. Here's the complete code starting with best_per_snp, through preparing the plotting data and generating both faceted plots. This assumes interactions and bim are already loaded.
+1. Identify the most significant interaction for each SNP
+We consider every interaction from the perspective of both participating SNPs, then retain the interaction with the smallest P-value for each SNP.
+best_per_snp <- bind_rows(
+  interactions %>%
+    transmute(
+      CHR = CHR1,
+      SNP = SNP1,
+      partner_chr = CHR2,
+      partner_snp = SNP2,
+      BETA_INT,
+      P
+    ),
+
+  interactions %>%
+    transmute(
+      CHR = CHR2,
+      SNP = SNP2,
+      partner_chr = CHR1,
+      partner_snp = SNP1,
+      BETA_INT,
+      P
+    )
+) %>%
+  group_by(CHR, SNP) %>%
+  slice_min(P, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+2. Add genomic positions
+plot_data <- best_per_snp %>%
+  left_join(
+    bim %>% select(CHR, SNP, BP),
+    by = c("CHR", "SNP")
+  ) %>%
+  mutate(
+    logP = -log10(P),
+    CHR = factor(CHR, levels = c("2L", "2R", "3L", "3R"))
+  )
+
+3. Define the Bonferroni threshold
+n_tests <- 665231050
+bonferroni_threshold <- 0.05 / n_tests
+
+bonferroni_threshold
+
+4. Plot 1: Interaction significance
+P-value
+p_manhattan <- ggplot(
+  plot_data,
+  aes(x = BP, y = logP)
+) +
+  geom_point(
+    alpha = 0.65,
+    size = 0.8,
+    color = "#4E79A7"
+  ) +
+  geom_hline(
+    yintercept = -log10(bonferroni_threshold),
+    color = "red",
+    linewidth = 0.8
+  ) +
+  facet_wrap(~CHR, scales = "free_x", ncol = 1) +
+  labs(
+    title = "Pairwise epistatic interaction significance",
+    subtitle = "Most significant reported interaction involving each SNP",
+    x = "Position (bp)",
+    y = expression(-log[10](P)),
+    caption = "Red line: genome-wide Bonferroni threshold"
+  ) +
+  theme_classic() +
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold"),
+    plot.title = element_text(face = "bold")
+  )
+
+p_manhattan
+
+5. Plot 2: Interaction effect sizes
+BETA_INT
+p_beta <- ggplot(
+  plot_data,
+  aes(x = BP, y = BETA_INT)
+) +
+  geom_hline(
+    yintercept = 0,
+    color = "grey40",
+    linewidth = 0.5
+  ) +
+  geom_point(
+    alpha = 0.65,
+    size = 0.8,
+    color = "#4E79A7"
+  ) +
+  facet_wrap(~CHR, scales = "free_x", ncol = 1) +
+  labs(
+    title = "Pairwise epistatic interaction effect sizes",
+    subtitle = "BETA_INT for the most significant reported interaction involving each SNP",
+    x = "Position (bp)",
+    y = "Interaction coefficient (BETA_INT)"
+  ) +
+  theme_classic() +
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold"),
+    plot.title = element_text(face = "bold")
+  )
+
+p_beta
+
+6. Save both figures
+ggsave(
+  "../figures/epistasis_manhattan_pvalue.pdf",
+  p_manhattan,
+  width = 10,
+  height = 9
+)
+
+ggsave(
+  "../figures/epistasis_manhattan_beta.pdf",
+  p_beta,
+  width = 10,
+  height = 9
+)
+
+A small but important point: both plots use exactly the same SNPs and positions. The only difference is the y-axis: statistical significance in the first, estimated interaction effect in the second. This makes them directly comparable.
+
+You:
+Is there a way to determine teh cumulative effect of teh 5 significant interactions on the phenotype?
+
+ChatGPT:
+Yes. And this is a particularly interesting next question: do the five significant interactions collectively explain a meaningful amount of variation in female lifespan?
+There are two related but distinct things we can investigate:
+
+Combined effect on lifespan: How much does the predicted lifespan differ when we account for all five interactions together?
+Variance explained: How much additional variation in lifespan is explained by including those five interaction terms in a model, compared with a model containing only the individual SNP effects?
+
+I'd focus on the second, while also examining the first.
+The important thing is that we should not simply add the five BETA_INT values together. Each coefficient describes a different pair of SNPs, and the effect depends on the genotype combination carried by each fly line.
+We can fit a regression model using the 193 lines, including the individual SNP effects and all five interaction terms. Then compare it with a model containing only the individual SNP effects.
+1. The five interactions involve six unique SNPs
+Your five strongest interactions share one SNP, at 2L: 8,838,929:
+
+
+
+SNP 1
+SNP 2
+
+
+
+2L: 8,838,929
+2R: 17,951,677
+
+
+2L: 8,838,929
+3L: 9,559,963
+
+
+2L: 8,227,202
+2L: 8,838,929
+
+
+2L: 8,838,929
+2R: 11,464,550
+
+
+2L: 8,838,929
+3L: 9,115,079
+
+
+We'll extract the genotypes for these six SNPs.
+2. Export their genotypes from PLINK
+In R, create a list of the six SNP IDs:
+top5 <- interactions %>%
+  arrange(P) %>%
+  slice_head(n = 5)
+
+top5_snps <- unique(c(top5$SNP1, top5$SNP2))
+
+length(top5_snps)
+top5_snps
+
+write_lines(
+  top5_snps,
+  "../data/top5_interaction_snps.txt"
+)
+
+You should get six unique SNPs.
+Then, in your terminal:
+plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --extract ../data/top5_interaction_snps.txt \
+  --recode A \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --out ../data/top5_interaction_genotypes
+
+The --recode A option exports additive genotype dosages, typically coded as 0, 1 or 2 copies of an allele. These are what we'll use to construct the regression model.
+3. What we'll do with those genotypes
+We'll fit two nested models:
+Model 1: Main effects only
+[
+Y = \beta_0 + \sum_{i=1}^{6}\beta_i G_i + \epsilon
+]
+Model 2: Main effects plus five interactions
+[
+Y = \beta_0 + \sum_{i=1}^{6}\beta_i G_i
+
+\sum_{j=1}^{5}\gamma_j(G_a \times G_b)
+\epsilon
+]
+
+Then we'll compare them.
+The most useful result will be the partial (R^2):
+[
+R^2_{\mathrm{partial}} =
+\frac{RSS_{\mathrm{main}}-RSS_{\mathrm{full}}}
+{RSS_{\mathrm{main}}}
+]
+This tells us how much of the variation left unexplained by the six individual SNP effects is explained by adding the five interactions.
+We'll also report:
+
+Overall (R^2) and adjusted (R^2) for both models.
+The individual interaction coefficients.
+The change in explained variance when all five interactions are included together.
+A joint F-test comparing the two models.
+
+One important caveat: because we selected these five interactions using the same dataset, the apparent variance explained and the F-test significance will be optimistic. This is an exploratory estimate, not an independent validation.
+Run the PLINK command and show me the first few lines of top5_interaction_genotypes.raw. Then we'll build the regression models in R, making sure the genotype columns are correctly identified.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/data$ head -n 20 top5_interaction_genotypes.raw
+FID IID PAT MAT SEX PHENOTYPE 2L_8227202_SNP_T 2L_8838929_SNP_A 2R_11464550_SNP_C 2R_17951677_SNP_C 3L_9115079_SNP_A 3L_9559963_SNP_A
+line_21 line_21 0 0 0 49.76 0 0 2 0 2 0
+line_26 line_26 0 0 0 46.39 0 0 2 0 2 0
+line_28 line_28 0 0 0 54 0 0 0 2 2 0
+line_31 line_31 0 0 0 71.88 0 0 2 0 2 0
+line_32 line_32 0 0 0 52.56 0 0 0 2 2 2
+line_38 line_38 0 0 0 48.27 0 0 0 0 0 0
+line_40 line_40 0 0 0 56.84 0 0 2 2 0 0
+line_41 line_41 0 0 0 59.24 0 0 2 0 2 2
+line_42 line_42 0 0 0 45.8 2 0 0 2 2 2
+
+ChatGPT:
+Great. The genotype export looks correct: it contains all six SNPs, the phenotype, and the 193 line identifiers. The genotype columns are additive allele dosages (0, 1, or 2), so we can use them directly in a linear regression.
+One thing to notice is that several SNPs appear to have very uneven genotype distributions in the first few lines. We'll check that across all 193 lines before interpreting the interaction effects.
+1. Load the genotype data into R
+First, let's load the file and check the genotype distributions and missingness.
+library(tidyverse)
+
+geno <- read_table(
+  "../data/top5_interaction_genotypes.raw",
+  show_col_types = FALSE
+)
+
+glimpse(geno)
+dim(geno)
+
+2. Check genotype distributions
+Let's identify the six genotype columns and see how many lines carry each dosage.
+snp_cols <- names(geno)[7:12]
+
+genotype_summary <- geno %>%
+  select(all_of(snp_cols)) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "SNP",
+    values_to = "dosage"
+  ) %>%
+  count(SNP, dosage) %>%
+  group_by(SNP) %>%
+  mutate(
+    proportion = n / sum(n)
+  ) %>%
+  ungroup()
+
+genotype_summary
+
+And check missingness:
+geno %>%
+  summarise(
+    across(
+      all_of(snp_cols),
+      ~ sum(is.na(.x))
+    )
+  )
+
+This matters because an interaction can be difficult to estimate reliably if one or more genotype classes are rare. For example, if almost nobody carries two copies of the relevant allele, the interaction estimate may be driven by very few lines.
+Send me the genotype summary output. Then we'll build the two nested regression models and calculate the additional variance explained by the five interactions together.
+
+You:
+snp_cols <- names(geno)[7:12]
+genotype_summary <- geno %>%
+  select(all_of(snp_cols)) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "SNP",
+    values_to = "dosage"
+  ) %>%
+  count(SNP, dosage) %>%
+  group_by(SNP) %>%
+  mutate(
+    proportion = n / sum(n)
+  ) %>%
+  ungroup()
+genotype_summary
+A tibble: 18 × 4
+   SNP               dosage     n proportion
+                        
+ 1 2L_8227202_SNP_T       0   124     0.642
+ 2 2L_8227202_SNP_T       2    61     0.316
+ 3 2L_8227202_SNP_T      NA     8     0.0415
+ 4 2L_8838929_SNP_A       0   179     0.927
+ 5 2L_8838929_SNP_A       2    12     0.0622
+ 6 2L_8838929_SNP_A      NA     2     0.0104
+ 7 2R_11464550_SNP_C      0   106     0.549
+ 8 2R_11464550_SNP_C      2    83     0.430
+ 9 2R_11464550_SNP_C     NA     4     0.0207
+10 2R_17951677_SNP_C      0   109     0.565
+11 2R_17951677_SNP_C      2    77     0.399
+12 2R_17951677_SNP_C     NA     7     0.0363
+13 3L_9115079_SNP_A       0    96     0.497
+14 3L_9115079_SNP_A       2    91     0.472
+15 3L_9115079_SNP_A      NA     6     0.0311
+16 3L_9559963_SNP_A       0   102     0.528
+17 3L_9559963_SNP_A       2    86     0.446
+18 3L_9559963_SNP_A      NA     5     0.0259
+
+geno %>%
+  summarise(
+    across(
+      all_of(snp_cols),
+      ~ sum(is.na(.x))
+    )
+  )
+
+A tibble: 1 × 6
+  2L_8227202_SNP_T 2L_8838929_SNP_A 2R_11464550_SNP_C 2R_17951677_SNP_C
+                                                           
+1                  8                  2                   4                   7
+ℹ 2 more variables: 3L_9115079_SNP_A , 3L_9559963_SNP_A
+
+ChatGPT:
+Great. This looks like what we'd expect for the DGRP2 lines: each SNP has only 0 or 2 copies of the counted allele, with no heterozygous calls. That's consistent with the highly inbred nature of the DGRP lines.
+There is some missing genotype data, but it is relatively limited. The most missing SNP has 8 calls (4.2%), and the least has 2 (1.0%). We should exclude lines with a missing call at any of these six SNPs when fitting the models, and use exactly the same set of lines for both models. That way, the comparison is fair.
+One important distinction: we're not going to add the five PLINK interaction coefficients together. Instead, we'll ask how much additional variation in lifespan is explained when all five interaction terms are included together, beyond the six SNP main effects.
+1. Prepare the genotype and phenotype data
+Let's give the six SNPs simple names, G1 through G6, so the interaction terms are easier to write and interpret.
+snp_ids <- c(
+  "2L_8227202_SNP",
+  "2L_8838929_SNP",
+  "2R_11464550_SNP",
+  "2R_17951677_SNP",
+  "3L_9115079_SNP",
+  "3L_9559963_SNP"
+)
+
+# Match each SNP ID to its full genotype column name
+snp_cols <- map_chr(
+  snp_ids,
+  ~ {
+    matches <- names(geno)[startsWith(names(geno), .x)]
+    if (length(matches) != 1) stop("Could not uniquely match ", .x)
+    matches
+  }
+)
+
+# Create a compact modelling dataset
+geno_model <- geno %>%
+  transmute(
+    lifespan = as.numeric(PHENOTYPE),
+    G1 = .data[[snp_cols[1]]],
+    G2 = .data[[snp_cols[2]]],
+    G3 = .data[[snp_cols[3]]],
+    G4 = .data[[snp_cols[4]]],
+    G5 = .data[[snp_cols[5]]],
+    G6 = .data[[snp_cols[6]]]
+  ) %>%
+  filter(if_all(G1:G6, ~ !is.na(.x)))
+
+dim(geno_model)
+
+This should leave us with the lines that have complete genotype information across all six SNPs.
+2. Fit the two models
+Our six SNPs are:
+
+
+
+Variable
+SNP
+
+
+
+G1
+2L: 8,227,202
+
+
+G2
+2L: 8,838,929
+
+
+G3
+2R: 11,464,550
+
+
+G4
+2R: 17,951,677
+
+
+G5
+3L: 9,115,079
+
+
+G6
+3L: 9,559,963
+
+
+All five significant interactions involve G2. The two models will therefore be:
+Model 1: Main effects only
+[
+Y = \beta_0 + \beta_1G_1 + \cdots + \beta_6G_6 + \epsilon
+]
+Model 2: Main effects plus the five interactions
+[
+Y = \beta_0 + \sum_{i=1}^{6}\beta_iG_i +
+\sum_{j=1}^{5}\gamma_j(G_aG_b) + \epsilon
+]
+Run:
+model_main <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6,
+  data = geno_model
+)
+
+model_full <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 +
+    G2:G4 +
+    G2:G6 +
+    G1:G2 +
+    G2:G3 +
+    G2:G5,
+  data = geno_model
+)
+
+The : notation adds an interaction term without adding duplicate main effects.
+3. Compare how much variation the models explain
+model_comparison <- tibble(
+  model = c("Main effects", "Main effects + 5 interactions"),
+  R_squared = c(
+    summary(model_main)$r.squared,
+    summary(model_full)$r.squared
+  ),
+  adjusted_R_squared = c(
+    summary(model_main)$adj.r.squared,
+    summary(model_full)$adj.r.squared
+  ),
+  residual_SD = c(
+    sigma(model_main),
+    sigma(model_full)
+  )
+)
+
+model_comparison
+
+Then calculate the partial (R^2), which measures the proportion of the variation left unexplained by the main-effects model that is explained by adding the five interactions:
+partial_R2 <- (
+  deviance(model_main) - deviance(model_full)
+) / deviance(model_main)
+
+partial_R2
+
+Finally, test whether the five interaction terms jointly improve the model:
+anova(model_main, model_full)
+
+This gives us a joint F-test of the five additional interaction terms.
+4. Check whether the model is well behaved
+One thing worth checking is whether the SNPs are sufficiently independent of one another to estimate all these effects. In particular, G2 is relatively uncommon: only 12 lines carry two copies of its counted allele.
+Run:
+summary(model_full)
+
+model_full$rank
+length(coef(model_full))
+
+alias(model_full)
+
+If the model is rank-deficient, some terms cannot be independently estimated from these data.
+One important qualification: these five interactions were selected because they were the most significant in this same dataset. Consequently, the additional (R^2) and F-test will be optimistic. This is an exploratory estimate of their combined explanatory contribution, not an independent confirmation.
+Run these steps and send me the model comparison, partial (R^2), and ANOVA output. We can then interpret how much the five interactions collectively contribute to lifespan variation.
+
+You:
+Does this say that these 5 interactions explian ~30% of the variation in lifespan??
+model_comparison
+A tibble: 2 × 4
+  model                         R_squared adjusted_R_squared residual_SD
+                                                    
+1 Main effects                     0.0178            -0.0197       10.0
+2 Main effects + 5 interactions    0.337              0.294         8.36
+
+partial_R2 <- (
+  deviance(model_main) - deviance(model_full)
+) / deviance(model_main)
+
+partial_R2
+[1] 0.3249714
+
+anova(model_main, model_full)
+Analysis of Variance Table
+
+Model 1: lifespan ~ G1 + G2 + G3 + G4 + G5 + G6
+Model 2: lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 + G2:G4 + G2:G6 + G1:G2 +
+    G2:G3 + G2:G5
+  Res.Df   RSS Df Sum of Sq      F    Pr(>F)
+1    157 15823                                  
+2    153 10681  4    5142.1 18.414 2.269e-12 ***
+Signif. codes:  0 ‘’ 0.001 ‘’ 0.01 ‘’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+summary(model_full)
+
+model_full$rank
+length(coef(model_full))
+alias(model_full)
+Call:
+lm(formula = lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 + G2:G4 +
+    G2:G6 + G1:G2 + G2:G3 + G2:G5, data = geno_model)
+Residuals:
+     Min       1Q   Median       3Q      Max
+-27.4024  -5.3248   0.6481   5.4476  18.1119 
+Coefficients: (1 not defined because of singularities)
+            Estimate Std. Error t value Pr(>|t|)
+(Intercept)  56.2477     1.4153  39.742  < 2e-16 ***
+G1           -1.9729     0.7439  -2.652  0.00885 **
+G2           -5.8038     4.2372  -1.370  0.17277
+G3           -0.9340     0.6862  -1.361  0.17546
+G4           -0.8809     0.7099  -1.241  0.21657
+G5           -0.3058     0.6810  -0.449  0.65405
+G6            1.8441     0.7086   2.603  0.01016 *
+G2:G4         6.3184     2.3405   2.700  0.00772 **
+G2:G6        -4.8564     2.3621  -2.056  0.04149 *
+G1:G2             NA         NA      NA       NA
+G2:G3         4.0285     2.3138   1.741  0.08368 .  
+G2:G5        -1.4486     3.7521  -0.386  0.69998
+Signif. codes:  0 ‘’ 0.001 ‘’ 0.01 ‘’ 0.05 ‘.’ 0.1 ‘ ’ 1
+Residual standard error: 8.355 on 153 degrees of freedom
+Multiple R-squared:  0.337,     Adjusted R-squared:  0.2937
+F-statistic: 7.776 on 10 and 153 DF,  p-value: 5.155e-10
+[1] 11
+[1] 12
+Model :
+lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 + G2:G4 + G2:G6 + G1:G2 +
+    G2:G3 + G2:G5
+Complete :
+      (Intercept) G1 G2 G3 G4 G5 G6 G2:G4 G2:G6 G2:G3 G2:G5
+G1:G2 0           0  0  0  0  0  0  1     0     0     0
+
+ChatGPT:
+Yes, with an important qualification: your five selected interaction terms collectively account for an additional 32.5% of the variation that remained unexplained by the six-SNP main-effects model. The full model has an (R^2) of 0.337, meaning it explains 33.7% of the observed variation in lifespan in this dataset.
+Here's how I'd distinguish the results:
+
+
+
+Quantity
+Interpretation
+
+
+
+Main-effects (R^2 = 0.0178)
+The six SNPs without interactions explain 1.8% of lifespan variation.
+
+
+Full-model (R^2 = 0.337)
+The six SNPs plus the selected interaction terms explain 33.7%.
+
+
+Partial (R^2 = 0.325)
+The interaction terms explain 32.5% of the variation left unexplained by the main-effects model.
+
+
+Adjusted (R^2 = 0.294)
+The full model explains about 29.4% after penalizing for the number of fitted parameters.
+
+
+The joint F-test is also striking: (F=18.41), (p=2.27\times10^{-12}). However, there is an important issue in your output that we should resolve before interpreting this as evidence for five independent interactions.
+The important issue: one interaction is aliased
+Your alias(model_full) output shows:
+G1:G2 = G2:G4
+
+In other words, the genotype-product column for G1:G2 is exactly identical to the column for G2:G4 in your dataset. The model cannot distinguish their individual contributions.
+This is reflected in your ANOVA:
+Res.Df   RSS   Df   Sum of Sq      F       Pr(>F)
+157    15823        4   5142.1   18.414   2.269e-12
+
+Although you specified five interactions, the model only adds four independent interaction terms. The fifth contributes no additional information because it is perfectly redundant with another term.
+So, strictly speaking, your result is:
+
+Four estimable interaction terms collectively improve model fit.
+They increase (R^2) from 1.78% to 33.7%.
+They explain 32.5% of the variation remaining after accounting for the six main effects.
+
+How I would describe this result
+I would be excited about this, but cautious about the magnitude.
+There are two reasons for caution:
+
+Selection bias: You selected these interactions because they had the strongest associations in this same dataset. Their apparent explanatory power will therefore be inflated. 
+Small sample size: The models use 164 lines after excluding incomplete genotypes, and one SNP has only a small number of lines carrying its minor allele. That makes interaction estimates particularly vulnerable to overfitting.
+
+One thing I'd like to investigate next
+Before going further, let's establish why G1:G2 and G2:G4 are perfectly correlated. This is biologically and statistically important.
+Run:
+geno_model %>%
+  count(G1, G2, G4) %>%
+  arrange(G1, G2, G4)
+
+And:
+geno_model %>%
+  mutate(
+    interaction_12 = G1 * G2,
+    interaction_24 = G2 * G4
+  ) %>%
+  count(interaction_12, interaction_24)
+
+This will show us whether the two interaction terms are identical because of the underlying genotype combinations.
+My interpretation at this stage: you've identified a potentially interesting set of epistatic associations with a substantial apparent contribution to lifespan variation. But I would not yet claim that five interactions explain 30% of lifespan variation. We need to understand the redundancy and assess how much of that explanatory power survives validation.
+
+You:
+geno_model %>%
+  count(G1, G2, G4) %>%
+  arrange(G1, G2, G4)
+A tibble: 6 × 4
+ G1    G2    G4     n
+
+     
+1     0     0     0    65
+2     0     0     2    39
+3     0     2     0     6
+4     2     0     0    24
+5     2     0     2    24
+6     2     2     2     6
+
+geno_model %>%
+  mutate(
+    interaction_12 = G1 * G2,
+    interaction_24 = G2 * G4
+  ) %>%
+  count(interaction_12, interaction_24)
+
+A tibble: 2 × 3
+  interaction_12 interaction_24     n
+                      
+1              0              0   158
+2              4              4     6
+
+ChatGPT:
+That's very informative. It explains exactly why the model is rank-deficient, and it reveals something interesting about the genotype combinations.
+Your results show:
+
+
+
+G1
+G2
+G4
+Number of lines
+
+
+
+0
+0
+0
+65
+
+
+0
+0
+2
+39
+
+
+0
+2
+0
+6
+
+
+2
+0
+0
+24
+
+
+2
+0
+2
+24
+
+
+2
+2
+2
+6
+
+
+There are no lines with G1 = 2, G2 = 2, G4 = 0.
+More importantly, the second table shows:
+
+When G1 * G2 = 0, G2 * G4 is also 0.
+When G1 * G2 = 4, G2 * G4 is also 4.
+
+The two interaction variables are identical in all 164 lines.
+Why this happens
+There are only six lines carrying the G2 = 2 genotype. All six also have G1 = 2 and G4 = 2.
+Consequently, whenever G2 is present, both G1 and G4 are present. The dataset cannot tell whether the lifespan association belongs to the G1 × G2 interaction or the G2 × G4 interaction.
+This is a problem of identifiability, not a software error.
+What I would do
+For the combined model, retain one of these two interaction terms, not both. Since they are mathematically identical in this dataset, removing either one will produce exactly the same model fit.
+For example:
+model_full_reduced <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 +
+    G2:G4 +
+    G2:G6 +
+    G2:G3 +
+    G2:G5,
+  data = geno_model
+)
+
+summary(model_full_reduced)
+anova(model_main, model_full_reduced)
+
+This gives us a model with four identifiable interaction terms.
+One further point is particularly interesting: only six of the 164 lines carry the G2 allele, and those six carry the same combination of G1 and G4 alleles. That means the apparent effect associated with this group could be driven by a small number of lines rather than a broadly replicated interaction.
+I'd next look at the lifespan values of those six lines compared with the other 158. That will help us understand what is driving the large increase in (R^2). Run:
+geno_model %>%
+  mutate(
+    G2_carrier = G2 == 2
+  ) %>%
+  group_by(G2_carrier) %>%
+  summarise(
+    n = n(),
+    mean_lifespan = mean(lifespan),
+    sd_lifespan = sd(lifespan),
+    median_lifespan = median(lifespan),
+    .groups = "drop"
+  )
+
+I would be especially interested in whether those six lines have unusually high or low lifespans.

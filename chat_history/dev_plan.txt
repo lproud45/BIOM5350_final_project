@@ -1,0 +1,236 @@
+# Development Plan: Genome-wide Epistasis Analysis of DGRP2 Phenotypic Data
+
+## Project objective
+
+To investigate the contribution of locus–locus interactions to the genetic architecture of a quantitative fitness-related trait in *Drosophila melanogaster*.
+
+We will use the collection of published DGRP phenotypic measurements compiled by Nunez et al. as a source of candidate phenotypes. We will select one phenotype with broad coverage across DGRP lines and use its line-level measurements, together with DGRP2 genomic data, to conduct a genome-wide pairwise epistasis scan.
+
+The primary objective is to identify genomic loci involved in statistically significant interactions and characterize their distribution across the genome.
+
+The original GWAS study associated with the selected phenotype will be examined only after our epistasis analysis is complete. This will allow us to compare conventional GWAS associations with loci implicated through pairwise interactions.
+
+---
+
+## Phase 1: Phenotype selection and exploration
+
+### 1.1 Inspect the phenotype dataset
+
+Explore the phenotypic dataset compiled by Nunez et al. to establish:
+
+- Which phenotypes are available.
+- How each phenotype is categorized.
+- The number of DGRP lines represented for each phenotype.
+- The distribution of measurements across lines.
+- The extent of missing data.
+- Whether multiple measurements or replicates are available for individual lines.
+
+### 1.2 Select a phenotype
+
+Select one fitness-related phenotype with measurements available for as many DGRP lines as possible.
+
+The selected phenotype should have:
+- Broad coverage across the DGRP panel.
+- Sufficient variation between lines.
+- A clearly defined quantitative measurement.
+- An identifiable original publication from which the phenotype data were obtained.
+
+The selected phenotype and its associated line-level measurements will form the response variable for all subsequent analyses.
+
+### 1.3 Prepare the phenotype data
+
+- Extract the selected phenotype and corresponding DGRP line identifiers.
+- Inspect the distribution and identify missing or anomalous values.
+- Determine how replicate measurements should be handled, if present.
+- Produce a clean phenotype table with one clearly defined observation per DGRP line, using an appropriate summary or model if necessary.
+
+**Output:** A cleaned phenotype dataset containing the selected trait and its corresponding DGRP line identifiers.
+
+---
+
+## Phase 2: Genotype–phenotype matching
+
+### 2.1 Inspect the VCF
+
+Examine the DGRP2 VCF file to establish:
+- Sample identifiers.
+- Chromosome and position information.
+- Variant identifiers.
+- Genotype representation.
+- Missing genotype calls.
+- Allele frequencies.
+
+### 2.2 Match samples
+
+- Extract the VCF sample identifiers.
+- Standardize DGRP line identifiers between the phenotype dataset and VCF.
+- Identify lines represented in both datasets.
+- Report phenotype lines without matching genotypes and VCF samples without phenotype measurements.
+
+### 2.3 Subset the data
+
+Restrict the phenotype and genotype datasets to the shared DGRP lines.
+
+Ensure that genotype columns and phenotype observations are in exactly the same sample order.
+
+**Output:** Matched phenotype and genotype datasets containing the same DGRP lines, accompanied by a sample-matching report.
+
+---
+
+## Phase 3: Genotype quality control and filtering
+
+Prepare the matched genotype data for pairwise interaction analysis.
+
+### 3.1 Variant filtering
+
+Apply quality-control filters to:
+- Remove monomorphic variants.
+- Remove variants with excessive missing genotype calls.
+- Exclude variants with very low minor allele frequency.
+- Resolve multiallelic variants where necessary.
+- Check for duplicated or missing variant identifiers.
+
+Begin with a provisional minor allele frequency threshold of 0.05, then assess whether alternative thresholds materially affect the results.
+
+### 3.2 Genotype quality assessment
+
+Because DGRP lines are highly inbred, examine heterozygous genotype calls and identify any unexpected patterns.
+
+Assess the distribution of allele frequencies and missingness across chromosomes.
+
+### 3.3 Prepare PLINK input
+
+Convert the filtered genotype data into an appropriate PLINK format (BED/BIM/FAM or another supported format).
+
+Verify:
+- Correct sample identifiers.
+- Correct genotype coding.
+- Correct chromosome and position annotations.
+- Consistent sample ordering with the phenotype file.
+
+**Output:** A quality-controlled genotype dataset in PLINK-compatible format, with a record of filtering decisions and variant counts.
+
+---
+
+## Phase 4: Genome-wide pairwise epistasis analysis
+
+### 4.1 Run PLINK epistasis
+
+Use PLINK 1.9's quantitative-trait `--epistasis` method to test pairwise interactions between genomic variants.
+
+For each pair of SNPs, the model tests whether the combined genotype effect contains an interaction component beyond the individual SNP effects:
+
+\[
+Y = \beta_0 + \beta_1G_A + \beta_2G_B + \beta_3(G_A \times G_B) + \epsilon
+\]
+
+The primary quantity of interest is the interaction coefficient, \(\beta_3\).
+
+Unlike target-based epiGWAS, this approach does not require a predefined target SNP. It evaluates eligible pairs of variants across the genome.
+
+### 4.2 Computational considerations
+
+The number of pairwise tests increases quadratically with the number of variants. Therefore:
+
+- Assess the computational requirements using a subset of the genotype data.
+- Determine whether chromosome-based or other partitioned analyses are needed.
+- Explore PLINK's available filtering and parallelization options.
+- Retain sufficient output to assess the full distribution of interaction statistics.
+
+### 4.3 Statistical significance
+
+Record the number of pairwise tests performed and evaluate the resulting interaction p-values.
+
+Assess multiple-testing correction, including:
+- Bonferroni correction as a conservative reference.
+- False discovery rate correction.
+- Potential empirical significance thresholds based on an appropriately designed permutation procedure.
+
+Interpret the results cautiously, particularly with respect to linkage disequilibrium and population structure. PLINK's basic pairwise regression does not reproduce a mixed-model analysis with a genetic relatedness matrix, so significant interactions will require careful evaluation.
+
+**Output:** Pairwise interaction results containing SNP identifiers, genomic positions, interaction statistics, p-values, and significance measures.
+
+---
+
+## Phase 5: Genome-wide visualization
+
+### 5.1 Pairwise interaction results
+
+Generate visualizations that describe the distribution of detected interactions, including:
+- The genomic positions of interacting SNP pairs.
+- The number of significant interactions involving each SNP.
+- The genomic regions containing multiple interaction-associated loci.
+- The strength and significance of detected interactions.
+
+### 5.2 Manhattan-style visualization
+
+Generate a genome-wide plot summarizing interaction signals by genomic position.
+
+Because the primary PLINK results are pairwise tests rather than conventional single-SNP GWAS tests, the locus-level statistic used for the Manhattan-style plot must be explicitly defined.
+
+Potential summaries include:
+- Number of significant pairwise interactions involving each SNP.
+- Strongest interaction p-value involving each SNP.
+- A calibrated locus-level interaction statistic, if a suitable statistical procedure can be established.
+
+Do not interpret the minimum pairwise p-value associated with a SNP as a valid per-locus p-value without accounting for the number of interactions tested at that SNP.
+
+### 5.3 Additional visualizations
+
+Consider interaction networks or pairwise genomic plots to identify whether particular loci interact with multiple genomic regions.
+
+**Output:** Genome-wide interaction visualizations and a ranked list of loci involved in detected interactions.
+
+---
+
+## Phase 6: Comparison with the original phenotype GWAS
+
+This phase will begin only after the epistasis analysis has been completed.
+
+### 6.1 Identify the original publication
+
+Return to the original study from which the selected phenotype measurements were obtained.
+
+Retrieve its conventional GWAS results and identify the reported associated loci.
+
+### 6.2 Compare GWAS and epistasis results
+
+Compare the original GWAS associations with the loci identified through pairwise interaction analysis.
+
+Questions to investigate include:
+- Do loci identified through epistasis overlap with conventional GWAS hits?
+- Are there interaction-associated loci that were not identified as significant in the original GWAS?
+- Do particular genomic regions contain multiple interaction-associated loci?
+- Are there genes or biological pathways represented among the interaction results that differ from those highlighted by conventional GWAS?
+
+### 6.3 Functional interpretation
+
+Annotate candidate loci and associated genes.
+
+Conduct gene ontology enrichment analysis where appropriate, comparing the functional profiles of:
+- Conventional GWAS-associated genes.
+- Genes implicated through pairwise epistasis.
+- Genes shared between the two analyses.
+
+Interpret enrichment results in light of the distinction between marginal genetic associations and locus–locus interactions.
+
+**Output:** A comparative analysis of conventional GWAS and pairwise epistasis results, including candidate genes, genomic regions, and functional enrichment.
+
+---
+
+## Expected project outputs
+
+1. A selected fitness-related phenotype with broad DGRP line coverage.
+2. A cleaned phenotype dataset and genotype–phenotype matching report.
+3. A filtered, quality-controlled DGRP2 genotype dataset.
+4. Genome-wide PLINK pairwise epistasis results.
+5. Multiple-testing and significance assessments.
+6. Genome-wide interaction plots and locus-level summaries.
+7. A comparison with the original phenotype GWAS.
+8. Candidate genes and functional enrichment results.
+
+## Important scope distinction
+
+The primary analysis is a genome-wide pairwise interaction scan using PLINK. It is not a reanalysis of the Nunez et al. GWAS, nor is it an attempt to reproduce the original GWAS methodology.
+
+The Nunez et al. compilation is used to identify and obtain a suitable phenotype. The original publication associated with that phenotype will be used later as an independent reference for interpreting and comparing the epistasis results.

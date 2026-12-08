@@ -1,3 +1,5 @@
 The Code for this project was written with the help of an AI chatbot.  The chat history is provided in the /chat_history directory
 
 I used GPT-6
+There are 6 files that contain the chat history. 
+There is also a TXT file that contains he development plan I developed with Chat GPT before starting to write code. 

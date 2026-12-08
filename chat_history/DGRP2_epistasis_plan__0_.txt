@@ -1,0 +1,1290 @@
+DGRP2 epistasis plan
+====================
+
+You:
+📎 [Attached file: file(1).pdf — PDF, 953 KB]
+I am starting a new project to run a GWAS on drosophila genotypic and phenotypic data from the Dosophila genetics reference panel (DGRP2).  I am interested in the role of locus on locus interactions (epistasis) in the heritability of traits.  So i want to run an epigwas on the genetic data (VCF file) and phenotypic data.  have a look at the attached paper and this github page: https://github.com/EpiSlim/epiGWAS/blob/master/README.md.  Let's create a develpment plan for the project and then we can start working on the analysis later.  First i want to load in the phenotypic data and figure out which genotypes i have data for.  I don't think i have phenotypic measures for all phenotypes. Then we can load in the vcf.gz file i have, filter it to just the genotypes for which i have phenotypes, put it into the format expected by the epiGWAS software (Some other filtering might be necessary for MAF). Then run the Epistasis GWAS software. The end goal will be a Manhattan plot showing the predicted effects of loci on the phenotype accross the genome. What do you think of that plan, is their anything I've missed.  let's create a document layin gout the plan and once we're happy with that let's start coding
+
+ChatGPT:
+I think this is a very worthwhile project, particularly given your interest in how genetic interactions contribute to complex-trait variation in Drosophila. The DGRP is a good resource for this because it provides genome-wide genetic variation alongside a substantial collection of phenotypic measurements.
+I agree with your proposed order of operations. I would, however, make a few adjustments to the project design before we start coding.
+The most important distinction is that epiGWAS is not quite a conventional genome-wide epistasis scan. The method developed by Slim et al. (2020) is designed to identify interactions between a predefined target SNP and other SNPs across the genome. It uses sparse regression and stability selection to identify loci that interact with that target. It does not simply test every possible SNP–SNP pair and produce a conventional Manhattan plot of interaction p-values.
+That distinction matters for how we design the analysis and interpret the results.
+The paper describes two main approaches:
+
+Modified outcome regression: Estimates synergistic effects between a target SNP and other variants, accounting for their linkage disequilibrium.
+Outcome weighted learning: Uses a weighted regression/classification approach to identify variants that interact with the target.
+
+The authors found the robust modified outcome approach particularly promising in their simulations. They also emphasize that their output is primarily a ranking of candidate interacting SNPs based on stability-selection scores, rather than a conventional set of SNP-wise association p-values (particularly relevant to our eventual visualization). 
+For your project, I would therefore distinguish between two possible objectives:
+
+Target-based epistasis: Identify loci interacting with particular SNPs or candidate regions. This is directly aligned with epiGWAS.
+Genome-wide epistasis: Identify interactions throughout the genome without specifying a target in advance. This would require a different or additional analytical strategy.
+
+We can start with epiGWAS while keeping the broader objective in mind.
+Proposed project development plan
+I would divide the project into seven stages. The first three are primarily data preparation and validation. We should not start the computationally expensive epistasis analysis until we know exactly which lines and variants we can use.
+
+  
+    
+      **Phenotype data exploration**  - Load the DGRP2 phenotype dataset.
+  - Identify available phenotypes and their measurement types.
+  - Determine which DGRP lines have measurements for each phenotype.
+  - Identify replicate measurements, missing values, experimental batches and covariates.
+  - Calculate sample sizes and phenotype distributions.
+</list-item>
+<list-item>
+  **Genotype–phenotype matching**
+
+  - Extract DGRP line identifiers from the phenotype data.
+  - Inspect sample identifiers in the VCF.
+  - Establish a consistent naming convention.
+  - Identify overlapping lines.
+  - Generate a separate matched sample list for each phenotype.
+</list-item>
+<list-item>
+  **Genotype data processing and QC**
+
+  - Load the compressed VCF (`.vcf.gz`).
+  - Extract genotypes for matched DGRP lines.
+  - Check genotype missingness and heterozygosity.
+  - Calculate minor allele frequencies.
+  - Filter monomorphic, rare and problematic variants.
+  - Investigate missing genotypes and multiallelic variants.
+  - Retain chromosome and genomic position information.
+</list-item>
+<list-item>
+  **Prepare epiGWAS input**
+
+  - Convert VCF genotypes into the matrix format expected by epiGWAS.
+  - Confirm the orientation of the matrix: individuals × SNPs.
+  - Ensure sample order matches the phenotype vector exactly.
+  - Select and encode target SNPs.
+  - Estimate propensity scores using fastPHASE.
+  - Validate the output using a small test dataset.
+</list-item>
+<list-item>
+  **Run epistasis GWAS**
+
+  - Begin with a small number of target SNPs.
+  - Test the modified outcome methods, particularly robust modified outcome.
+  - Compare alternative methods.
+  - Assess computational requirements and memory usage.
+  - Scale up to additional targets and phenotypes.
+</list-item>
+<list-item>
+  **Interpret and visualize results**
+
+  - Rank interacting SNPs by stability-selection scores.
+  - Generate genome-wide plots of interaction scores.
+  - Annotate top-ranked SNPs and nearby genes.
+  - Identify candidate interacting genomic regions.
+  - Compare results across phenotypes and target SNPs.
+</list-item>
+<list-item>
+  **Validation and biological interpretation**
+
+  - Assess robustness to filtering thresholds and target selection.
+  - Test candidate interactions using explicit regression models.
+  - Account for multiple testing across targets and phenotypes.
+  - Compare with conventional single-SNP GWAS.
+  - Investigate whether candidate interactions have plausible biological explanations.
+</list-item>
+
+  
+Important considerations to build into the plan
+1. Phenotype measurements and experimental replicates
+This is where I would start.
+The DGRP phenotypes are not necessarily all measured on the same lines. We should treat each phenotype as its own analysis dataset.
+One important consideration is whether the phenotype file contains individual replicate measurements or already-calculated line means.
+For example, if a phenotype has multiple measurements per DGRP line, we need to decide how to obtain a representative phenotype for each line.
+Possible approaches:
+
+Calculate line means, if replicate measurements are directly comparable.
+Use a linear mixed-effects model to estimate line effects while accounting for experimental batch, sex, environment or other relevant covariates.
+Use adjusted line estimates (such as BLUPs) where appropriate.
+
+I would avoid simply averaging measurements without first understanding the experimental design.
+Our initial output should be a table showing the number of lines available for every phenotype, including the number of lines shared between phenotypes.
+2. DGRP genotype characteristics
+There is a potentially important difference between the genotype data used in the epiGWAS paper and the DGRP.
+The epiGWAS README demonstrates genotype matrices containing values of 0, 1 and 2, representing diploid genotype dosage. 
+The DGRP consists of highly inbred lines. Consequently, most genotype calls should be homozygous, with heterozygous calls requiring particular attention.
+This means we should:
+
+Check whether genotype calls are predominantly 0/0 and 1/1.
+Investigate heterozygous calls rather than automatically treating them as reliable.
+Confirm how the reference and alternate alleles are encoded.
+Ensure that our target-SNP binarization is appropriate for homozygous lines.
+
+The package requires a binary target SNP, but the remaining SNPs can retain their 0/1/2 genotype representation.
+3. Minor allele frequency filtering
+I agree that MAF filtering will be necessary, particularly because the DGRP sample size is relatively small compared with conventional human GWAS datasets.
+However, I would not commit to a filtering threshold until we have examined the data.
+The epiGWAS paper used different thresholds in different analyses:
+
+MAF greater than 0.2 in its simulations.
+MAF greater than 0.01 in its real-data WTCCC case study.
+
+The authors also discuss the difficulty of estimating interactions involving rare variants. 
+For our project, I suggest:
+
+Calculate MAF across the matched DGRP lines.
+Remove monomorphic SNPs.
+Initially consider a MAF threshold of 0.05.
+Repeat analyses using alternative thresholds as a sensitivity analysis.
+
+We should also consider minor allele counts, not just MAF, because a frequency calculated from a relatively small number of lines can be misleading.
+4. Linkage disequilibrium and the propensity score
+This is one of the most important components of epiGWAS.
+The method explicitly accounts for linkage disequilibrium between the target SNP and the rest of the genome using propensity scores.
+The README specifies that these are estimated using fastPHASE, which requires an external executable. 
+The paper also describes chromosome-specific LD modelling and removing strongly linked neighbouring SNPs around the target during propensity-score estimation and interaction analysis (pages 7–8).
+We will need to investigate whether the fastPHASE implementation works appropriately with our DGRP genotype structure. In particular, its behaviour with highly homozygous inbred lines should be validated rather than assumed.
+5. Target SNP selection
+This is something missing from your original plan, and it is worth deciding how we will approach it.
+For every epiGWAS analysis, we need to designate one SNP as the target.
+Possible strategies include:
+
+Select SNPs with significant main effects from a conventional GWAS.
+Select SNPs identified through biological knowledge or candidate genes.
+Select SNPs with potentially interesting functional annotations.
+Investigate a broader set of polymorphic SNPs as targets.
+
+I would eventually like to explore the fourth approach, but we should start with a smaller set of well-characterized targets.
+Importantly, selecting only conventional GWAS hits could miss loci that have interaction effects without strong marginal effects. The paper explicitly discusses this limitation.
+6. What should our final Manhattan plot represent?
+I would slightly modify your intended visualization.
+The epiGWAS package returns stability-selection scores, which quantify how consistently each SNP is selected across regularization paths and repeated subsampling.
+These are not conventional p-values or estimates of the magnitude of an interaction.
+I would therefore initially create:
+
+X-axis: genomic position.
+Y-axis: epiGWAS stability-selection score.
+Points: candidate SNPs interacting with the target.
+Highlighted points: highest-ranked candidate interactions.
+Gene annotations: genes surrounding the strongest candidates.
+
+We can call this a genome-wide interaction-score plot or an epiGWAS Manhattan-style plot.
+For actual effect sizes and directions, we will need a subsequent interaction regression analysis of the leading candidates.
+7. Statistical validation
+We should not interpret a high stability-selection score as proof of a biological interaction.
+I would include several validation steps:
+
+Compare results across epiGWAS methods.
+Test whether candidate interactions persist under different MAF thresholds.
+Examine whether nearby SNPs are correlated and might represent the same underlying signal.
+Fit explicit models containing both main effects and interaction terms.
+Correct for multiple testing across target SNPs, candidate partners and phenotypes.
+Consider permutation-based validation where computationally feasible.
+
+This will help distinguish robust candidate interactions from artefacts of the genotype structure or model selection.
+Additional issue: statistical power
+One concern I want to flag early is the number of individuals.
+The epiGWAS paper demonstrates its methods using datasets with sample sizes ranging from 500 to 5,000 individuals. The DGRP has substantially fewer lines available for many phenotypes.
+This doesn't mean the method cannot work, but it means we should be cautious about interpreting negative results. We may have limited power to detect interactions, particularly when allele frequencies are low or phenotype measurements are noisy.
+I would therefore make a small-scale feasibility analysis an explicit milestone before committing to a genome-wide analysis.
+
+Project development document
+I've consolidated the proposed workflow, methodological considerations, and validation strategy into a project document. This will be our working plan, which we can revise as we learn more about the datasets.
+# DGRP2 Epistasis GWAS Project
+Project development plan
+1. Project overview
+Objective
+Investigate the contribution of epistatic interactions to quantitative trait variation in Drosophila melanogaster using genotype and phenotype data from the Drosophila Genetic Reference Panel 2 (DGRP2).
+The primary objective is to identify genomic loci whose effects on a phenotype depend on genetic variation at other loci.
+We will initially investigate the epiGWAS framework developed by Slim et al. (2020), which identifies interactions between a predetermined target SNP and other genomic variants using propensity-score adjustment and sparse regression.
+Biological motivation
+Understanding the genetic architecture of complex traits requires considering both individual genetic effects and interactions between loci.
+Conventional GWAS identifies variants associated with phenotypic variation through marginal effects. However, loci may also contribute to phenotypic variation through context-dependent effects that are not captured by conventional single-SNP association tests.
+This project aims to investigate whether epistasis contributes to the genetic architecture of DGRP phenotypes and identify candidate interacting genomic regions.
+2. Analytical strategy
+The project will initially use epiGWAS, which identifies SNPs interacting with a predetermined target variant.
+The method uses two principal approaches:
+
+Modified outcome regression.
+Outcome weighted learning.
+
+Both approaches use propensity scores to account for linkage disequilibrium between the target SNP and the remaining genomic variants.
+The robust modified outcome approach will be a primary candidate because of its performance in the simulations presented by Slim et al. (2020).
+Important distinction: epiGWAS is a target-based epistasis detection method rather than an exhaustive genome-wide SNP-pair interaction scan. Its output consists of stability-selection scores rather than conventional association p-values.
+We will initially follow the target-based approach and consider additional genome-wide interaction methods if necessary.
+3. Project workflow
+Stage 1: Phenotype data exploration
+Objective: Determine which DGRP lines and phenotypes are available for analysis.
+Tasks:
+
+Load the phenotype dataset into R.
+Examine its structure, column names and sample identifiers.
+Identify all available phenotypic traits.
+Determine the number of DGRP lines measured for each trait.
+Identify missing observations and replicate measurements.
+Examine phenotype distributions and potential outliers.
+Identify experimental covariates, including batch, sex and environmental conditions.
+
+Determine whether phenotypic measurements should be averaged across replicates or whether line-level estimates should be obtained using mixed-effects models.
+Expected outputs:
+
+Summary table of available phenotypes.
+Number of measured DGRP lines per phenotype.
+Summary of missing observations.
+Phenotype distributions and descriptive statistics.
+A list of phenotypes suitable for downstream analysis.
+
+Stage 2: Genotype–phenotype matching
+Objective: Establish which DGRP lines have both genotype and phenotype information.
+Tasks:
+
+Extract DGRP line identifiers from the phenotype dataset.
+Identify sample identifiers in the VCF file.
+Standardize identifiers where necessary.
+Identify overlapping DGRP lines.
+Generate phenotype-specific lists of matched lines.
+Check for duplicate or ambiguous sample identifiers.
+
+Each phenotype will have its own matched genotype dataset if the number of available lines differs between traits.
+Expected outputs:
+
+List of matched DGRP lines for each phenotype.
+Summary of genotype–phenotype overlap.
+Final sample sizes for each analysis.
+
+Stage 3: Genotype processing and quality control
+Objective: Extract and filter genomic variation for the matched DGRP lines.
+Tasks:
+
+Load the compressed VCF file.
+Extract genotypes for the matched lines.
+Inspect genotype encoding and allele representation.
+Evaluate missing genotype calls.
+Examine heterozygous genotype calls, given the highly inbred nature of DGRP lines.
+Calculate minor allele frequencies.
+Remove monomorphic variants.
+Apply an initial MAF threshold, provisionally 0.05.
+Investigate multiallelic sites and other problematic variants.
+Retain chromosome and genomic position information for downstream annotation.
+
+Perform sensitivity analyses using alternative MAF thresholds.
+Consider genotype imputation only if missingness is sufficiently substantial to justify it and an appropriate approach can be validated.
+Expected outputs:
+
+Filtered genotype dataset for each phenotype.
+Variant QC summary.
+MAF distribution.
+Genotype missingness and heterozygosity summaries.
+SNP position and annotation information.
+
+Stage 4: Prepare epiGWAS input
+Objective: Convert genotype and phenotype data into the format required by epiGWAS.
+The package expects a genotype matrix with individuals as rows and SNPs as columns, with genotype values represented as 0, 1 and 2.
+Tasks:
+
+Convert the filtered VCF genotype calls into a numeric matrix.
+Ensure consistent individual identifiers and sample ordering.
+Retain SNP identifiers and genomic positions.
+Prepare the phenotype vector.
+Select target SNPs and generate the required binary target encoding.
+Install and configure the fastPHASE executable.
+Estimate propensity scores.
+Validate the propensity-score estimates and inspect extreme probabilities.
+Run a small test analysis to confirm compatibility.
+
+Particular attention should be given to the highly homozygous genotype structure of DGRP lines and compatibility with fastPHASE.
+Expected outputs:
+
+Genotype matrix.
+Matched phenotype vector.
+Target SNP genotype vector.
+Propensity-score estimates.
+Validated epiGWAS input objects.
+
+Stage 5: Epistasis GWAS
+Objective: Identify genomic variants interacting with target SNPs.
+Tasks:
+
+Select a small initial set of target SNPs.
+Run epiGWAS using modified outcome regression.
+Prioritize robust modified outcome.
+Compare modified, shifted and normalized outcome methods.
+Evaluate outcome weighted learning where appropriate.
+Examine stability-selection scores and SNP rankings.
+Assess computational performance.
+Expand the analysis to additional targets and phenotypes.
+
+Begin with a limited number of SNPs and scale up after validating the analysis.
+Expected outputs:
+
+SNP interaction rankings.
+Stability-selection scores.
+Results for each target SNP and phenotype.
+Comparison of alternative epiGWAS methods.
+
+Stage 6: Visualization and annotation
+Objective: Visualize candidate epistatic interactions across the genome.
+Generate Manhattan-style interaction-score plots with:
+
+X-axis: genomic position.
+Y-axis: epiGWAS stability-selection score.
+Individual points representing candidate interacting SNPs.
+Highlighted top-ranked variants.
+Gene annotations for important candidate regions.
+
+These plots will represent interaction-selection scores, not conventional GWAS p-values.
+For each target SNP, generate a genome-wide interaction plot.
+Additional visualizations could include:
+
+Comparisons between target SNPs.
+Comparisons between phenotypes.
+Concordance between epiGWAS methods.
+Distribution of interaction scores across chromosomes.
+
+Stage 7: Validation and interpretation
+Objective: Evaluate the reliability and biological relevance of candidate interactions.
+Tasks:
+
+Compare candidate interactions across epiGWAS methods.
+Investigate sensitivity to MAF thresholds.
+Examine local LD around candidate interacting SNPs.
+Fit explicit regression models containing both main effects and interaction terms.
+Estimate interaction effect sizes and directions.
+Assess statistical significance and correct for multiple testing.
+Investigate functional annotations of candidate SNPs.
+Compare findings with conventional single-SNP GWAS results.
+
+Where possible, use permutation-based approaches to assess the robustness of candidate interactions.
+4. Important methodological considerations
+Sample size and statistical power
+The number of available DGRP lines will vary between phenotypes. This may limit power relative to the larger datasets used in the original epiGWAS study.
+Phenotype-specific sample sizes must be established before proceeding.
+Genotype structure
+DGRP lines are highly inbred, meaning most SNPs should be homozygous.
+The implications of this genotype structure for target binarization and fastPHASE propensity-score estimation must be investigated.
+Minor allele frequency
+Rare variants may be difficult to analyse reliably with the available sample sizes.
+An initial MAF threshold of 0.05 is proposed, with sensitivity analyses using alternative thresholds.
+Linkage disequilibrium
+The epiGWAS framework explicitly models LD when estimating propensity scores.
+We must validate the fastPHASE implementation and consider the consequences of local LD and highly correlated SNPs for interaction detection.
+Target SNP selection
+Potential strategies include:
+
+Conventional GWAS hits.
+Candidate genes and functionally annotated variants.
+Variants identified through biological hypotheses.
+A broader set of polymorphic SNPs.
+
+A broader target-selection strategy may eventually help identify interactions involving variants without strong marginal effects.
+Interpretation of stability scores
+Stability-selection scores indicate how consistently a SNP is selected during model fitting.
+They do not directly represent interaction effect sizes, directions or conventional association p-values.
+Follow-up regression models will be needed to estimate these quantities.
+5. Initial implementation priorities
+The immediate priority is to establish whether the phenotype and genotype datasets can be successfully matched.
+We will proceed in the following order:
+
+Load and explore the phenotype dataset.
+Summarize available phenotypes and DGRP lines.
+Identify which lines are represented in the VCF.
+Determine phenotype-specific sample sizes.
+Load and inspect the VCF.
+Extract matched genotypes.
+Perform genotype QC and MAF filtering.
+Prepare and validate epiGWAS input.
+
+We will not begin the full epistasis analysis until these steps are complete and the input data have been validated.
+6. References and software
+Primary paper
+Slim, L., Chatelain, C., Azencott, C.-A., & Vert, J.-P. (2020). Novel methods for epistasis detection in genome-wide association studies. PLOS ONE, 15(11), e0242927.
+https://doi.org/10.1371/journal.pone.0242927
+Software
+epiGWAS GitHub repository:
+https://github.com/EpiSlim/epiGWAS
+R package:
+https://cran.r-project.org/package=epiGWAS
+fastPHASE:
+https://scheet.org/software.html
+
+Long-term goal: Identify and characterize candidate epistatic interactions contributing to quantitative trait variation in DGRP Drosophila, providing insight into the contribution of locus–locus interactions to complex trait genetic architecture.
+
+How I suggest we begin
+I would deliberately keep the first coding session very simple.
+First task: phenotype exploration only. We don't need to touch the VCF yet.
+Could you upload the phenotype dataset you intend to use?
+Once we have it, we'll write an R script that:
+
+Loads the dataset.
+Identifies the phenotype columns.
+Identifies the DGRP line identifiers.
+Counts the number of available lines for each phenotype.
+Summarizes missingness and replicate measurements.
+Produces a table of phenotype-specific sample availability.
+
+I'd also like to preserve the original phenotype data and create separate analysis-ready datasets rather than modifying the source file.
+One final thought: I would keep the broader biological question in view throughout this project: not just which loci interact, but whether epistasis explains phenotypic variation that would otherwise be attributed to unexplained genetic variance. That's ultimately the more interesting evolutionary genetics question.
+
+You:
+Explain to me the predefined target SNP feature of epiGWAS. How should those be identified? Is there another method that gives a more general idea of the contributions of loci to a complex trait in the context of other loci in the genome? What about Plink 1.9 or another software like that?
+
+ChatGPT:
+This is an important question, because it gets at a fundamental limitation of the epiGWAS approach and, more broadly, how we should think about the genetic architecture of complex traits.
+My initial recommendation would actually be not to commit to epiGWAS as our primary analysis just yet. I think we should compare it with a more general genome-wide epistasis approach before deciding on the project architecture.
+There are two distinct questions here:
+
+Which loci interact with a particular genetic variant to influence a phenotype?
+How much does each locus contribute to a phenotype when its effects are allowed to depend on the genetic background elsewhere in the genome?
+
+The first is what epiGWAS was designed to address. The second is closer to your broader biological objective.
+1. What does a predefined target SNP mean in epiGWAS?
+Imagine we have a phenotype (Y), such as starvation resistance, and genotype data for 10,000 SNPs.
+In a conventional GWAS, we ask whether each SNP is associated with the phenotype:
+[
+Y = \beta_0 + \beta_1 SNP_i + \epsilon
+]
+We repeat this for every SNP.
+In epiGWAS, we instead designate one SNP as the target (called (A) in the paper). We then investigate whether the effects of other SNPs depend on the genotype at this target.
+Conceptually, the model is:
+[
+Y = m(X) + \delta(X)A + \epsilon
+]
+Where:
+
+(A) is the predefined target SNP.
+(X) represents all the other SNPs in the genome.
+(m(X)) captures the effects of the other SNPs.
+(\delta(X)) captures how the target SNP's effect changes depending on the genetic background.
+
+The important part is that (\delta(X)) is not constant. It can vary depending on the genotypes at other loci.
+For example, imagine three loci:
+
+  **Example: genetic interaction affecting starvation resistance**
+  
+    
+      
+        **Locus A**
+        
+        Target SNP
+      
+    
+    
+      
+        **Locus B**
+        
+        Potential partner
+      
+    
+    
+      
+        **Locus C**
+        
+        Potential partner
+      
+    
+  
+  Suppose the alternate allele at locus A increases starvation resistance when locus B carries allele 0, but decreases starvation resistance when locus B carries allele 1.  The effect of A therefore depends on the genotype at B. Locus B is an epistatic partner of A.
+
+epiGWAS attempts to identify these interacting partners by examining the genome in relation to the target SNP.
+The paper uses two families of methods:
+
+Modified outcome regression.
+Outcome weighted learning.
+
+It also incorporates propensity-score adjustment to account for LD between the target SNP and other variants.
+This is important because an apparent interaction could otherwise reflect correlations between genetic variants rather than genuine synergistic effects.
+How do we identify the target SNP?
+The target does not necessarily need to be a SNP with a significant main effect.
+The epiGWAS vignette explicitly suggests three possible sources:
+
+Previously identified GWAS hits: SNPs associated with the phenotype in conventional GWAS.
+Biological knowledge: SNPs in genes or regulatory regions already suspected of influencing the phenotype.
+Experimental evidence: Variants identified through functional experiments, such as eQTLs or deleterious splicing variants.
+
+There is also a fourth possibility that I think is particularly interesting for our project.
+Use statistical measures that can detect interaction-dependent associations.
+For example:
+
+Distance correlation.
+Mutual information.
+
+These can identify associations that are not necessarily captured by conventional linear marginal-effect GWAS.
+The original paper specifically discusses these approaches as ways of identifying target variants that might have interaction effects but lack strong marginal effects. 
+My suggested target-selection strategy for DGRP would be:
+
+
+
+Target selection
+Purpose
+
+
+
+Conventional GWAS hits
+Identify interactions involving established trait-associated loci
+
+
+Candidate genes
+Investigate biologically motivated interactions
+
+
+Distance correlation / mutual information
+Identify potential interaction-driven loci
+
+
+Broad SNP screening
+Explore a wider range of possible target variants
+
+
+One important point: we could theoretically run epiGWAS repeatedly, using every polymorphic SNP as the target. That would give us much broader coverage, but would require repeated analyses, substantial computation and careful handling of redundant interaction pairs.
+For example, testing A as the target and B as its partner is conceptually related to testing B as the target and A as its partner. We would need to account for this when combining results.
+
+2. Is there a more general approach to genome-wide epistasis?
+Yes. There are several approaches, and I think some may be better suited to your research question.
+The fundamental challenge is that with (p) SNPs, the number of possible pairwise interactions is:
+[
+N_{\mathrm{pairs}}=\frac{p(p-1)}{2}
+]
+For example:
+
+
+
+Number of SNPs
+Possible pairs
+
+
+
+1,000
+499,500
+
+
+10,000
+49,995,000
+
+
+100,000
+4,999,950,000
+
+
+This is why methods like epiGWAS use a predefined target: they avoid having to investigate every possible pair simultaneously.
+However, there are methods that perform broader scans.
+3. PLINK 1.9: a particularly interesting alternative
+
+  
+🖼️
+Generated image
+PLINK genetics software logo
+  
+    ****<text color="secondary" size="xs">Genome-wide association and epistasis analysis</text>
+<Link url="https://www.cog-genomics.org/plink/1.9/epistasis">Official epistasis documentation</Link>
+
+  
+PLINK 1.9 actually has a built-in epistasis analysis function.
+The particularly interesting command is:
+plink --bfile DGRP_data \
+      --pheno phenotype.txt \
+      --epistasis \
+      --out DGRP_epistasis
+
+For a quantitative phenotype, PLINK fits the following model for each pair of SNPs:
+[
+Y = \beta_0+\beta_1G_A+\beta_2G_B+
+\beta_3(G_A\times G_B)+\epsilon
+]
+Where:
+
+(G_A) = genotype at SNP A.
+(G_B) = genotype at SNP B.
+(\beta_1) and (\beta_2) = individual SNP effects.
+(\beta_3) = interaction effect.
+
+It tests whether (\beta_3) differs significantly from zero.
+The important difference from epiGWAS is that PLINK does not require a predefined target SNP. It can test all eligible pairs of variants.
+It produces:
+
+Interaction coefficients.
+Test statistics.
+P-values.
+Summary information about significant interactions.
+
+You can therefore identify interacting SNP pairs throughout the genome and investigate their effects on the phenotype.
+PLINK also supports restricting analyses to particular SNP sets, which could be useful for chromosome-specific or candidate-gene analyses. 
+What are the limitations?
+There are several.
+
+The number of tests grows quadratically with the number of SNPs.
+Multiple-testing correction becomes particularly challenging.
+Correlated SNPs due to LD can generate redundant signals.
+Rare genotype combinations can make interaction estimates unreliable.
+The standard pairwise model assumes a particular additive genotype-dosage interaction structure.
+
+There is another important consideration for DGRP: population structure and genetic relatedness.
+DGRP lines are not necessarily statistically independent with respect to all genomic features. Inversions, population history and other sources of genetic structure can influence genotype–phenotype associations.
+The basic PLINK --epistasis model shown in its documentation does not explicitly include a genome-wide relatedness random effect. We would need to consider how to account for structure and other covariates in the analysis. 
+What about PLINK's --fast-epistasis?
+PLINK also has a faster screening method:
+plink --bfile DGRP_data \
+      --fast-epistasis boost \
+      --out DGRP_fast_epi
+
+However, there is an important distinction:
+
+--epistasis supports quantitative traits through linear regression.
+--fast-epistasis is designed for case/control phenotypes.
+
+Since many DGRP phenotypes are quantitative, the former is the more relevant starting point for us.
+The fast approach can be useful for large case/control datasets, but it is not a direct replacement for quantitative-trait epistasis analysis. 
+
+4. Other methods worth considering
+I would put the following methods on our shortlist.
+
+  
+    
+🖼️
+Generated image
+GBOOST epistasis genome wide association software scientific logo
+    
+      **GBOOST**  A computationally efficient approach for identifying pairwise SNP interactions. It uses a likelihood-ratio framework and was developed for large-scale genome-wide case/control interaction scans.
+
+  Useful for exploring large numbers of possible SNP pairs, although the original framework is primarily for binary phenotypes.
+
+  <a href="https://bioinformatics.ust.hk/GBOOST.html">https://bioinformatics.ust.hk/GBOOST.html</a>
+
+  
+    
+🖼️
+Generated image
+Matrix Epistasis software genetic interaction analysis
+    
+      **Matrix Epistasis**  A method worth investigating for quantitative phenotypes. It uses matrix-based approaches to detect genetic interactions without relying on a single predetermined target.
+
+  <text color="secondary" size="xs">Worth evaluating for DGRP quantitative traits.</text>
+</box>
+
+  
+  
+  
+    
+🖼️
+Generated image
+Random forest machine learning decision tree visualization
+    
+      **Random forests and machine learning**  These methods can capture nonlinear relationships and interactions without explicitly specifying every SNP pair.
+
+  The disadvantage is that identifying and interpreting specific genetic interactions can be difficult. They also require careful validation and control for genetic structure.
+</box>
+
+  
+  
+  
+    
+🖼️
+Generated image
+GenEpi epistasis machine learning genetic interaction
+    
+      **GenEpi**  A machine-learning framework for identifying epistatic interactions, using feature construction and feature selection to identify informative combinations of genetic variants.
+
+  <text color="secondary" size="xs">Another candidate for a broader exploratory analysis.</text>
+</box>
+
+  
+A useful recent review by Balvert et al. (2024), Considerations in the search for epistasis, discusses the strengths and limitations of these different approaches. One of its central conclusions is that no single statistical method is likely to identify all forms of epistasis. 
+5. An important distinction: detecting interactions versus estimating epistatic heritability
+I think this is where your project could become particularly interesting.
+There are actually two different analytical objectives:
+A. Identify specific interacting loci
+For example:
+
+SNP A interacts with SNP B.
+SNP C interacts with SNP D.
+SNP E interacts with SNP F.
+
+PLINK and epiGWAS are examples of approaches that can identify these interactions.
+B. Estimate how much phenotypic variation is explained by epistatic genetic effects
+This is a slightly different question.
+Suppose we have a trait with broad-sense heritability of 0.6. We want to understand how much of that genetic variation is explained by:
+
+Additive genetic effects.
+Dominance effects.
+Pairwise epistatic effects.
+Potentially higher-order interactions.
+
+This is a variance-component problem rather than simply an association-testing problem.
+One approach is to construct genetic relationship matrices (GRMs) representing different components of genetic variation, then fit a mixed model:
+[
+V_P = V_A + V_D + V_{AA} + V_{AD} + V_{DD} + V_E
+]
+Where:
+
+(V_A): additive genetic variance.
+(V_D): dominance variance.
+(V_{AA}): additive-by-additive epistatic variance.
+(V_{AD}): additive-by-dominance variance.
+(V_{DD}): dominance-by-dominance variance.
+(V_E): environmental variance.
+
+This would provide a more direct estimate of the contribution of epistasis to phenotypic variation.
+It would not tell us exactly which SNPs interact, but it would help answer whether epistasis explains a meaningful proportion of the genetic variance.
+Importantly, these variance components depend on the genetic coding, allele frequencies, population and model assumptions. We should not interpret them as universal proportions of heritability.
+I would consider this a complementary analysis to the SNP-pair GWAS rather than a replacement.
+
+6. What I would actually recommend for our DGRP project
+I think we should adopt a three-part analytical strategy.
+
+  
+  
+    Analysis 1
+    **Conventional GWAS**Establish the marginal genetic architecture of each phenotype.
+
+- Identify significant SNPs.
+- Estimate marginal effect sizes.
+- Generate conventional Manhattan plots.
+- Provide candidate target SNPs for epiGWAS.
+
+  
+  
+  
+    Analysis 2
+    **Genome-wide pairwise epistasis**Use PLINK 1.9 or an alternative quantitative-trait interaction method.
+
+- Scan SNP pairs without predefined targets.
+- Identify candidate interactions.
+- Estimate interaction coefficients.
+- Generate interaction Manhattan-style visualizations.
+
+  
+  
+  
+    Analysis 3
+    **Target-based epiGWAS and variance components**Use epiGWAS to investigate interactions around selected target SNPs, alongside a complementary variance-component analysis.
+
+- Investigate candidate loci in greater detail.
+- Identify additional interacting partners.
+- Estimate the contribution of epistatic variance.
+- Compare the findings with conventional GWAS.
+
+  
+Why I like this approach
+It gives us several complementary perspectives on the same biological problem.
+For example, imagine we find a SNP associated with starvation resistance in conventional GWAS.
+PLINK might identify several SNPs interacting with it, as well as interactions elsewhere in the genome.
+We could then use epiGWAS to investigate that particular SNP in more detail, identifying additional candidate partners while accounting for LD through its propensity-score framework.
+Finally, the variance-component analysis could tell us whether epistatic effects collectively explain a meaningful proportion of phenotypic variation.
+That would be a much more comprehensive investigation than relying on one method.
+7. One final consideration specific to DGRP
+I would be particularly interested in comparing the performance of these methods given the relatively small number of DGRP lines and their inbred genetic structure.
+There is a recent paper that is particularly relevant:
+Evaluation of epistasis detection methods for quantitative phenotypes (2025).
+It compares several methods, including PLINK Epistasis, Matrix Epistasis and REMMA, across different forms of simulated epistasis. Its conclusions reinforce that method performance depends substantially on the underlying interaction architecture. 
+I think this is worth reading before we commit to a particular implementation.
+
+My proposed decision
+Recommended starting point
+I would prioritize the following:
+
+
+
+Priority
+Method
+Purpose
+
+
+
+1
+Conventional GWAS
+Establish marginal effects
+
+
+2
+PLINK 1.9 --epistasis
+Initial genome-wide pairwise interaction scan
+
+
+3
+epiGWAS
+Detailed investigation of selected target SNPs
+
+
+4
+Variance-component modelling
+Estimate the contribution of epistasis to genetic variance
+
+
+One qualification: PLINK's exhaustive pairwise scan may be computationally and statistically challenging with our sample size and variant count. We should benchmark it on a filtered subset before scaling up, and explicitly address population structure.
+I would also change one aspect of our original project goal. Rather than setting out simply to produce an epistasis Manhattan plot, I would frame the overarching question as:
+To what extent do locus–locus interactions contribute to the genetic architecture of quantitative traits in Drosophila, and can we identify the genomic variants responsible for these interactions?
+That gives us a biological question that can be addressed using both interaction mapping and variance-component analysis.
+The next thing I would suggest is reading the 2025 method-comparison paper and deciding whether PLINK, Matrix Epistasis or REMMA is the best starting point for our quantitative DGRP phenotypes. We can then update the development document before writing any code.
+
+You:
+📎 [Attached file: iyad207 (2)(2).pdf — PDF, 15.6 MB]
+There is another level to this i haven't told you about. The phenotypic data we will be using is from a meta analysis if GWAS hits done by nunez et al (attached file).  As such GWAS results already exist for these data.  I want to run a GWAS that accounts for epistatic interactions (I think i prefer the plink method) and then we can compare the outputs through Go analysis or something like that.  Lets focus on the epiGWAS for now and then we can figure out how to compare outputs once we have both. So, lets make a plan to load and filter the genetic and phenotypic data. run a epiGWAS that does not have preassigned target SNPs and create an output that assigns significance values to loci accross teh genome which we can plot as a manhattan plot
+
+ChatGPT:
+That changes the framing in an important way. We are not starting from raw phenotypes and trying to rediscover their ordinary GWAS architecture: Nunez et al. have already assembled a resource of 225 published DGRP phenotypic measurements and analyzed them using DGRP2 genotypes. The paper says their GWAS used GMMAT, with Wolbachia status as a fixed effect and a genetic relatedness matrix (GRM) as a random effect. 
+For our project, I would treat those existing GWAS results as the baseline for a later comparison, and focus this first analysis on identifying pairwise genotype-by-genotype interactions associated with each phenotype.
+One important terminology correction: what you are describing is not target-free epiGWAS in the specific sense of the epiGWAS R package. That package is designed around a preselected target SNP. The target-free, genome-wide pairwise approach you prefer is PLINK's --epistasis method. It tests pairs of loci across the genome, rather than requiring us to nominate one target SNP in advance.
+There is also a distinction in how we should describe the Nunez dataset. The paper describes a GWAS meta-analysis using 225 published phenotypic measurements; it does not, in the main methods, describe pooling multiple GWAS summary-statistic files into one conventional meta-analysis. Instead, it says that it ran a GWAS for each phenotype using DGRP2 genomic data and GMMAT. The model included Wolbachia status and a GRM. 
+That matters because we need the line-level phenotype measurements, not just the published GWAS summary statistics, to run a new pairwise interaction analysis. Summary statistics alone do not contain the joint genotypes and phenotype observations needed to test SNP-pair interactions.
+Proposed analysis plan
+1. Establish the phenotype data structure
+First, inspect the phenotype file and identify:
+
+Which of the 225 traits are actually present.
+Whether values are individual measurements, line means, or adjusted line-level estimates.
+The DGRP line identifiers associated with each observation.
+Whether Wolbachia status and any other covariates are included.
+The number of lines measured for each phenotype, including missingness.
+
+We should preserve the phenotype-specific sample sizes. If a trait was measured in 150 lines, for example, we should not force it into the sample set used by a trait measured in 170 lines.
+One thing I would particularly like to establish is whether the phenotype values are the same underlying line-level values used in the Nunez GWAS, or whether they have already been transformed or adjusted. That will determine how closely we can reproduce their baseline analysis.
+2. Match phenotype lines to the VCF
+
+Extract the sample IDs from the VCF.
+Standardize the DGRP line identifiers in both datasets.
+Match phenotype lines to VCF samples.
+Report matched and unmatched lines for every phenotype.
+Create a phenotype-specific list of VCF samples for each trait.
+
+The output should be a matching report, not just a filtered VCF. This will let us identify whether sample overlap is driving differences between traits.
+3. Filter and prepare the genotype data
+I suggest the following initial QC:
+
+Restrict to the chromosomes included in the phenotype GWAS, initially the major autosomes.
+Remove variants with excessive missing genotype calls.
+Remove monomorphic variants.
+Apply a minor allele frequency filter.
+Inspect heterozygous calls, since DGRP lines are highly inbred and unexpectedly high heterozygosity can indicate genotype or sample-quality problems.
+Resolve multiallelic variants and duplicate variant IDs.
+Check allele coding and sample order before conversion.
+
+I would start with MAF ≥ 0.05 as a provisional filter, then assess how sensitive the results are to that threshold. We should also retain a record of every filtering step and the number of variants removed.
+4. Run genome-wide pairwise epistasis using PLINK
+For each phenotype, the core analysis would be PLINK 1.9's --epistasis command.
+For a quantitative phenotype, PLINK fits this model for each pair of variants:
+[
+Y = \beta_0 + \beta_1g_A + \beta_2g_B + \beta_3(g_Ag_B) + \epsilon
+]
+The test of interest is whether the interaction coefficient, (\beta_3), differs from zero. PLINK reports the pairwise interaction results in .epi.qt and a per-variant summary in .epi.qt.summary. 
+This is the target-free approach we want: every eligible pair of SNPs is considered, rather than selecting a target SNP beforehand.
+A major statistical caveat: PLINK's basic pairwise regression is not equivalent to the Nunez GMMAT model. In particular, it does not incorporate the same GRM random effect, and we should not assume it automatically controls for Wolbachia or other covariates. That is important in DGRP data, where genetic structure and inversions can produce correlations between loci. A PLINK scan can be a useful first pass, but we should plan a structure-aware follow-up for candidate interactions rather than interpret its raw p-values as fully adjusted results.
+5. Correct for multiple testing
+The number of pairwise tests grows very quickly:
+[
+N_{\mathrm{pairs}} = \frac{m(m-1)}{2}
+]
+where (m) is the number of retained SNPs.
+PLINK's default output threshold is a reporting filter, not a genome-wide significance threshold. We will need a defensible multiple-testing strategy. I would initially:
+
+Retain the full pairwise output where computationally feasible, or use a sufficiently permissive reporting threshold.
+Calculate the number of tests performed.
+Apply a conservative Bonferroni threshold as a reference.
+Consider phenotype permutation to estimate an empirical genome-wide threshold that accounts for the observed genotype correlation structure.
+
+The permutation strategy will need to preserve the relationship between genotype samples and any relevant covariates; we should design that carefully rather than simply shuffle phenotype values without considering the model.
+6. Decide what the Manhattan plot represents
+This is the part I would change slightly from your original proposal.
+PLINK does not produce one conventional GWAS p-value for each locus from this analysis. It produces a p-value for each pair of loci. Its .epi.qt.summary file reports the number of significant interactions involving each SNP (N_SIG), not a per-SNP interaction p-value. 
+I would therefore create two complementary outputs:
+
+  
+    **A. Pairwise interaction results**<text color="secondary" size="sm">The primary statistical output</text>
+A table containing SNP A, SNP B, their genomic positions, interaction coefficient, standard error, p-value, adjusted p-value or empirical significance, and sample size.
+
+  
+  
+    **B. SNP-level interaction summary**<text color="secondary" size="sm">The genome-wide visualization output</text>
+For every SNP, summarize how many significant interactions it participates in, the strongest interaction involving it, and the genomic positions of its interaction partners. We can plot interaction counts or a carefully calibrated locus-level statistic along the genome.
+
+  
+We can make a Manhattan-style plot with SNP position on the x-axis and a locus-level interaction statistic on the y-axis. But I would not label that y-axis -log10(p) unless we have actually derived and calibrated a valid per-locus p-value. Simply taking the smallest pairwise p-value involving each SNP would introduce a multiple-testing problem of its own.
+I would also like to retain a pairwise interaction plot or network plot: these can show whether particular genomic regions interact with multiple other regions, which is information a conventional Manhattan plot cannot communicate.
+7. Organize the outputs for the later GWAS comparison
+For every phenotype, save:
+
+The phenotype-specific sample matching report.
+The filtered genotype dataset and QC report.
+The complete pairwise interaction results.
+The multiple-testing results.
+The SNP-level interaction summary.
+The plots.
+
+That will give us a consistent set of outputs to compare against the original Nunez GWAS results later, including through gene annotation and GO enrichment.
+
+Two issues I would resolve before writing the code
+
+The GRM issue: The Nunez analysis used a GRM to account for genetic relatedness. PLINK's simple pairwise regression does not reproduce that model. I am happy to use PLINK as the first method, as you prefer, but I think we should explicitly treat it as an initial scan and consider a mixed-model follow-up. A recent comparison of quantitative-trait epistasis methods also highlights PLINK's limitations for datasets with substantial relatedness, and identifies REMMA as an alternative for complex population structure. 
+
+The phenotype data: The uploaded paper establishes the original GWAS framework, but it does not contain the complete line-level phenotype matrix in its main text. We need the actual phenotype data file and the VCF to establish the sample structure and decide exactly how to prepare the inputs.
+
+
+My proposed starting point: one phenotype at a time, using its own matched DGRP lines, a shared and documented genotype-QC procedure, and PLINK's quantitative --epistasis scan. We can test this on one phenotype first, check runtime and output structure, and then scale to the rest.
+Please upload the phenotype dataset and VCF when you're ready. I can then inspect their actual formats and revise this plan around the data rather than making assumptions about their structure.
+
+You:
+I am not interested in the methodology of Nunez et als GWAS. I am using their dataset because it aggregates phenotypic data for many phenotypes. We will select a single phenotype from that table to focus on (I will choose something fitness realted that has values for most genotypes). then we will run the Plink methodology on that phenotypic data then we can go to the original paper that produced the phenotypic data and look at their GWAS hits.  Can you write that into a development plan documant?
+
+ChatGPT:
+I've revised the scope to reflect that distinction: Nunez et al.'s table is our source of phenotypic measurements, not the GWAS methodology or results we intend to reproduce. We'll select one fitness-related phenotype with broad DGRP line coverage, run our own genome-wide pairwise epistasis analysis using PLINK, and only afterwards consult the original study of that phenotype to compare its conventional GWAS hits with our interaction results.
+# Development Plan: Genome-wide Epistasis Analysis of DGRP2 Phenotypic Data
+Project objective
+To investigate the contribution of locus–locus interactions to the genetic architecture of a quantitative fitness-related trait in Drosophila melanogaster.
+We will use the collection of published DGRP phenotypic measurements compiled by Nunez et al. as a source of candidate phenotypes. We will select one phenotype with broad coverage across DGRP lines and use its line-level measurements, together with DGRP2 genomic data, to conduct a genome-wide pairwise epistasis scan.
+The primary objective is to identify genomic loci involved in statistically significant interactions and characterize their distribution across the genome.
+The original GWAS study associated with the selected phenotype will be examined only after our epistasis analysis is complete. This will allow us to compare conventional GWAS associations with loci implicated through pairwise interactions.
+
+Phase 1: Phenotype selection and exploration
+1.1 Inspect the phenotype dataset
+Explore the phenotypic dataset compiled by Nunez et al. to establish:
+
+Which phenotypes are available.
+How each phenotype is categorized.
+The number of DGRP lines represented for each phenotype.
+The distribution of measurements across lines.
+The extent of missing data.
+Whether multiple measurements or replicates are available for individual lines.
+
+1.2 Select a phenotype
+Select one fitness-related phenotype with measurements available for as many DGRP lines as possible.
+The selected phenotype should have:
+
+Broad coverage across the DGRP panel.
+Sufficient variation between lines.
+A clearly defined quantitative measurement.
+An identifiable original publication from which the phenotype data were obtained.
+
+The selected phenotype and its associated line-level measurements will form the response variable for all subsequent analyses.
+1.3 Prepare the phenotype data
+
+Extract the selected phenotype and corresponding DGRP line identifiers.
+Inspect the distribution and identify missing or anomalous values.
+Determine how replicate measurements should be handled, if present.
+Produce a clean phenotype table with one clearly defined observation per DGRP line, using an appropriate summary or model if necessary.
+
+Output: A cleaned phenotype dataset containing the selected trait and its corresponding DGRP line identifiers.
+
+Phase 2: Genotype–phenotype matching
+2.1 Inspect the VCF
+Examine the DGRP2 VCF file to establish:
+
+Sample identifiers.
+Chromosome and position information.
+Variant identifiers.
+Genotype representation.
+Missing genotype calls.
+Allele frequencies.
+
+2.2 Match samples
+
+Extract the VCF sample identifiers.
+Standardize DGRP line identifiers between the phenotype dataset and VCF.
+Identify lines represented in both datasets.
+Report phenotype lines without matching genotypes and VCF samples without phenotype measurements.
+
+2.3 Subset the data
+Restrict the phenotype and genotype datasets to the shared DGRP lines.
+Ensure that genotype columns and phenotype observations are in exactly the same sample order.
+Output: Matched phenotype and genotype datasets containing the same DGRP lines, accompanied by a sample-matching report.
+
+Phase 3: Genotype quality control and filtering
+Prepare the matched genotype data for pairwise interaction analysis.
+3.1 Variant filtering
+Apply quality-control filters to:
+
+Remove monomorphic variants.
+Remove variants with excessive missing genotype calls.
+Exclude variants with very low minor allele frequency.
+Resolve multiallelic variants where necessary.
+Check for duplicated or missing variant identifiers.
+
+Begin with a provisional minor allele frequency threshold of 0.05, then assess whether alternative thresholds materially affect the results.
+3.2 Genotype quality assessment
+Because DGRP lines are highly inbred, examine heterozygous genotype calls and identify any unexpected patterns.
+Assess the distribution of allele frequencies and missingness across chromosomes.
+3.3 Prepare PLINK input
+Convert the filtered genotype data into an appropriate PLINK format (BED/BIM/FAM or another supported format).
+Verify:
+
+Correct sample identifiers.
+Correct genotype coding.
+Correct chromosome and position annotations.
+Consistent sample ordering with the phenotype file.
+
+Output: A quality-controlled genotype dataset in PLINK-compatible format, with a record of filtering decisions and variant counts.
+
+Phase 4: Genome-wide pairwise epistasis analysis
+4.1 Run PLINK epistasis
+Use PLINK 1.9's quantitative-trait --epistasis method to test pairwise interactions between genomic variants.
+For each pair of SNPs, the model tests whether the combined genotype effect contains an interaction component beyond the individual SNP effects:
+[
+Y = \beta_0 + \beta_1G_A + \beta_2G_B + \beta_3(G_A \times G_B) + \epsilon
+]
+The primary quantity of interest is the interaction coefficient, (\beta_3).
+Unlike target-based epiGWAS, this approach does not require a predefined target SNP. It evaluates eligible pairs of variants across the genome.
+4.2 Computational considerations
+The number of pairwise tests increases quadratically with the number of variants. Therefore:
+
+Assess the computational requirements using a subset of the genotype data.
+Determine whether chromosome-based or other partitioned analyses are needed.
+Explore PLINK's available filtering and parallelization options.
+Retain sufficient output to assess the full distribution of interaction statistics.
+
+4.3 Statistical significance
+Record the number of pairwise tests performed and evaluate the resulting interaction p-values.
+Assess multiple-testing correction, including:
+
+Bonferroni correction as a conservative reference.
+False discovery rate correction.
+Potential empirical significance thresholds based on an appropriately designed permutation procedure.
+
+Interpret the results cautiously, particularly with respect to linkage disequilibrium and population structure. PLINK's basic pairwise regression does not reproduce a mixed-model analysis with a genetic relatedness matrix, so significant interactions will require careful evaluation.
+Output: Pairwise interaction results containing SNP identifiers, genomic positions, interaction statistics, p-values, and significance measures.
+
+Phase 5: Genome-wide visualization
+5.1 Pairwise interaction results
+Generate visualizations that describe the distribution of detected interactions, including:
+
+The genomic positions of interacting SNP pairs.
+The number of significant interactions involving each SNP.
+The genomic regions containing multiple interaction-associated loci.
+The strength and significance of detected interactions.
+
+5.2 Manhattan-style visualization
+Generate a genome-wide plot summarizing interaction signals by genomic position.
+Because the primary PLINK results are pairwise tests rather than conventional single-SNP GWAS tests, the locus-level statistic used for the Manhattan-style plot must be explicitly defined.
+Potential summaries include:
+
+Number of significant pairwise interactions involving each SNP.
+Strongest interaction p-value involving each SNP.
+A calibrated locus-level interaction statistic, if a suitable statistical procedure can be established.
+
+Do not interpret the minimum pairwise p-value associated with a SNP as a valid per-locus p-value without accounting for the number of interactions tested at that SNP.
+5.3 Additional visualizations
+Consider interaction networks or pairwise genomic plots to identify whether particular loci interact with multiple genomic regions.
+Output: Genome-wide interaction visualizations and a ranked list of loci involved in detected interactions.
+
+Phase 6: Comparison with the original phenotype GWAS
+This phase will begin only after the epistasis analysis has been completed.
+6.1 Identify the original publication
+Return to the original study from which the selected phenotype measurements were obtained.
+Retrieve its conventional GWAS results and identify the reported associated loci.
+6.2 Compare GWAS and epistasis results
+Compare the original GWAS associations with the loci identified through pairwise interaction analysis.
+Questions to investigate include:
+
+Do loci identified through epistasis overlap with conventional GWAS hits?
+Are there interaction-associated loci that were not identified as significant in the original GWAS?
+Do particular genomic regions contain multiple interaction-associated loci?
+Are there genes or biological pathways represented among the interaction results that differ from those highlighted by conventional GWAS?
+
+6.3 Functional interpretation
+Annotate candidate loci and associated genes.
+Conduct gene ontology enrichment analysis where appropriate, comparing the functional profiles of:
+
+Conventional GWAS-associated genes.
+Genes implicated through pairwise epistasis.
+Genes shared between the two analyses.
+
+Interpret enrichment results in light of the distinction between marginal genetic associations and locus–locus interactions.
+Output: A comparative analysis of conventional GWAS and pairwise epistasis results, including candidate genes, genomic regions, and functional enrichment.
+
+Expected project outputs
+
+A selected fitness-related phenotype with broad DGRP line coverage.
+A cleaned phenotype dataset and genotype–phenotype matching report.
+A filtered, quality-controlled DGRP2 genotype dataset.
+Genome-wide PLINK pairwise epistasis results.
+Multiple-testing and significance assessments.
+Genome-wide interaction plots and locus-level summaries.
+A comparison with the original phenotype GWAS.
+Candidate genes and functional enrichment results.
+
+Important scope distinction
+The primary analysis is a genome-wide pairwise interaction scan using PLINK. It is not a reanalysis of the Nunez et al. GWAS, nor is it an attempt to reproduce the original GWAS methodology.
+The Nunez et al. compilation is used to identify and obtain a suitable phenotype. The original publication associated with that phenotype will be used later as an independent reference for interpreting and comparing the epistasis results.
+One methodological point is deliberately left open in the plan: how we convert pairwise interaction p-values into a defensible SNP-level statistic for the Manhattan-style plot. We should settle that after inspecting PLINK's actual output, rather than choosing a summary that could misrepresent significance.
+
+You:
+great, lets get started. the penotypic data is here: /home/user/P00_Final_Project/BIOM5350_final_project/data/supplementary_files_nunez_2024/Table_S9_GENETICS-2023-306673.xlsx. write a line that loads it into R
+
+ChatGPT:
+phenotypes <- readxl::read_excel("/home/user/P00_Final_Project/BIOM5350_final_project/data/supplementary_files_nunez_2024/Table_S9_GENETICS-2023-306673.xlsx")
+
+This loads the Excel file into a tibble called phenotypes. Using readxl:: means you don't need to load the package separately.
+
+You:
+great, now i have: head(phenotypes)                                                            
+A tibble: 6 × 227
+ id ral_id 1Week-AcclimationSurvival_NegativeSixDeg…¹ 1Week-AcclimationSur…²
+
+                                           
+1     1    100 NA                                         NA
+2     2    101 0.73                                       0.54
+3     3    105 NA                                         NA
+4     4    109 NA                                         NA
+5     5    129 0.65                                       0.63
+6     6    136 0.46                                       0.05               write a line to determine the number of values for each column, so i know how many genotypes were measured
+
+ChatGPT:
+Use colSums() with !is.na() to count the non-missing values in each column:
+colSums(!is.na(phenotypes))
+
+This will give you the number of non-NA entries for every column, including id and ral_id.
+If you want to exclude those two identifier columns and rank phenotypes by the number of genotypes measured:
+sort(colSums(!is.na(phenotypes[-c(1:2)])), decreasing = TRUE)
+
+You:
+that didn't work. the NAs were not handled properly: sort(colSums(!is.na(phenotypes[-c(1:2)])), decreasing = TRUE)
+                                     1Week-AcclimationSurvival_NegativeSixDegreesC_F
+                                                                                 201
+                                     1Week-AcclimationSurvival_NegativeSixDegreesC_M
+                                                                                 201
+                                  1Week-Non-acclimationSurvival_NegativeSixDegrees_F
+                                                                                 201
+                                  1Week-Non-acclimationSurvival_NegativeSixDegrees_M
+                                                                                 201
+                                       1Week-StarvationResistance_StarvationMedium_F
+                                                                                 201
+                                       1Week-StarvationResistance_StarvationMedium_M
+                                                                                 201
+                                     4Week-AcclimationSurvival_NegativeSixDegreesC_F
+                                                                                 201
+                                     4Week-AcclimationSurvival_NegativeSixDegreesC_M
+                                                                                 201
+                                  4Week-Non-acclimationSurvival_NegativeSixDegrees_F
+                                                                                 201
+                                  4Week-Non-acclimationSurvival_NegativeSixDegrees_M
+                                                                                 201
+                                       4Week-StarvationResistance_StarvationMedium_F
+                                                                                 201
+
+ChatGPT:
+The issue is that the "NA" entries appear to have been imported as character strings, rather than genuine R missing values. That explains why is.na() counted them as observations.
+Try this:
+sort(sapply(phenotypes[-c(1:2)], \(x) sum(!is.na(x) & trimws(x) != "NA" & trimws(x) != "")), decreasing = TRUE)
+
+This excludes:
+
+Genuine NA values
+The literal text "NA"
+Empty strings
+
+It should give you the number of measured genotypes for each phenotype, ranked from highest to lowest.
+
+You:
+cool, I like   Lifespan_standard_female. Lifespan is fitness associated and there are 193 phenotyped lines. the original paper where the phenotypic data came from is 
+
+DOI: 10.1093/gerona/glv047
+
+ChatGPT:
+That looks like a strong phenotype to take forward. Let's record the selection as:
+
+Phenotype: Lifespan_standard_female
+Trait: Female lifespan, a fitness-related life-history trait
+Coverage in the Nunez et al. compilation: 193 DGRP lines
+Original study to investigate: Ivanov et al. (2015), Longevity GWAS Using the Drosophila Genetic Reference Panel, DOI 10.1093/gerona/glv047.
+
+One useful point: the original paper reports measurements from 197 DGRP lines, whereas your Nunez table has 193 non-missing values for this column. We should check why those four lines are absent before matching the phenotype to the VCF. 
+The original paper is particularly relevant to our later comparison: it analysed virgin female lifespan, adjusted for the first four genotype PCs and Wolbachia status, and found no individual SNPs passing its genome-wide significance threshold. It did, however, report top-ranked SNPs and nearby genes that we can revisit after the epistasis scan. 
+For now, let's extract the phenotype into a clean two-column table, retaining the DGRP line identifier:
+lifespan_data <- phenotypes %>%
+  transmute(
+    ral_id,
+    lifespan = as.numeric(na_if(trimws(Lifespan_standard_female), "NA"))
+  )
+
+Then check the number of observations and inspect the values:
+sum(!is.na(lifespan_data$lifespan))
+summary(lifespan_data$lifespan)
+
+This gives us a clean starting point for matching the 193 lines to the genotype data.
+
+You:
+cool, now we have: lifespan_data <- phenotypes %>%
+  transmute(
+    id,
+    lifespan = as.numeric(na_if(trimws(Lifespan_standard_female), "NA"))
+  )
+
+lifespan_data
+
+A tibble: 201 × 2
+  id lifespan
+
+       
+ 1     1     63.1
+ 2     2     75.8
+ 3     3     63.9
+ 4     4     60.6
+ 5     5     58.1
+ 6     6     76.6
+ 7     7     40.6
+ 8     8     63.5
+ 9     9     53.5
+10    10     55.0
+ℹ 191 more rows
+ℹ Use print(n = ...) to see more rows
+
+sum(!is.na(lifespan_data$lifespan))
+summary(lifespan_data$lifespan)
+[1] 193
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.    NA's
+  22.13   49.36   56.61   55.32   61.54   80.29       8  I used the id column instead of ral_id because teh Raleigh ID is something differnec from teh DGRP ID number and we will need the DGRP number to match the phenotypes to genotypes
+
+ChatGPT:
+Yes, that makes sense. We should use id as the DGRP identifier and keep ral_id out of the phenotype table. The two identifiers refer to different things, and using the wrong one would cause problems when matching samples to the VCF.
+Your phenotype data now have:
+
+201 total DGRP lines
+193 lines with lifespan measurements
+8 lines with missing lifespan values
+Mean lifespan: 55.32
+Median lifespan: 56.61
+
+I'd make one small addition before moving on: explicitly remove the missing phenotype observations so that the table is ready for genotype matching.
+lifespan_data <- lifespan_data %>%
+  filter(!is.na(lifespan))
+
+Then verify:
+nrow(lifespan_data)
+n_distinct(lifespan_data$id)
+
+Both should return 193.
+Next step: let's inspect your VCF and determine how its sample names encode the DGRP IDs. That will let us match the 193 phenotype records to the corresponding genotypes without assuming the naming convention.
+
+You:
+What format will Plink need this to be in?  can we make that file now?
+
+ChatGPT:
+Yes. PLINK needs a phenotype file containing one row per individual, with the individual identifier and phenotype value. We can create that now.
+For PLINK 1.9, the standard phenotype file is a whitespace-delimited text file. The simplest format is:
+FID IID lifespan
+1   1   63.1
+2   2   75.8
+3   3   63.9
+
+However, there's an important distinction: PLINK uses FID (family ID) and IID (individual ID). Since DGRP lines are effectively unrelated inbred lines for this analysis, we can use the DGRP ID for both.
+1. Create the PLINK phenotype file
+I suggest using -9 as PLINK's missing phenotype code.
+plink_pheno <- lifespan_data %>%
+  mutate(
+    FID = id,
+    IID = id,
+    lifespan = ifelse(is.na(lifespan), -9, lifespan)
+  ) %>%
+  select(FID, IID, lifespan)
+
+write.table(
+  plink_pheno,
+  file = "lifespan_standard_female.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
+
+This preserves all 201 DGRP lines, including the eight with missing measurements. PLINK will recognize -9 as missing.
+2. One important consideration
+We need to make sure the FID and IID values in this file match the identifiers in the genotype data. In particular, we should inspect the VCF sample names before assuming that PLINK will recognize these IDs.
+I would hold off on running PLINK until we've checked that match. The phenotype file is ready, but sample matching is essential to avoid accidentally analysing the wrong individuals.
+
+If you want, I can:
+
+Check VCF sample IDs
+Prepare PLINK phenotype file now
+Filter phenotype data for PLINK

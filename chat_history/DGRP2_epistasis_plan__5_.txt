@@ -1,0 +1,492 @@
+DGRP2 epistasis plan (5)
+========================
+
+ChatGPT:
+That's very informative. It explains exactly why the model is rank-deficient, and it reveals something interesting about the genotype combinations.
+Your results show:
+
+
+
+G1
+G2
+G4
+Number of lines
+
+
+
+0
+0
+0
+65
+
+
+0
+0
+2
+39
+
+
+0
+2
+0
+6
+
+
+2
+0
+0
+24
+
+
+2
+0
+2
+24
+
+
+2
+2
+2
+6
+
+
+There are no lines with G1 = 2, G2 = 2, G4 = 0.
+More importantly, the second table shows:
+
+When G1 * G2 = 0, G2 * G4 is also 0.
+When G1 * G2 = 4, G2 * G4 is also 4.
+
+The two interaction variables are identical in all 164 lines.
+Why this happens
+There are only six lines carrying the G2 = 2 genotype. All six also have G1 = 2 and G4 = 2.
+Consequently, whenever G2 is present, both G1 and G4 are present. The dataset cannot tell whether the lifespan association belongs to the G1 × G2 interaction or the G2 × G4 interaction.
+This is a problem of identifiability, not a software error.
+What I would do
+For the combined model, retain one of these two interaction terms, not both. Since they are mathematically identical in this dataset, removing either one will produce exactly the same model fit.
+For example:
+model_full_reduced <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 +
+    G2:G4 +
+    G2:G6 +
+    G2:G3 +
+    G2:G5,
+  data = geno_model
+)
+
+summary(model_full_reduced)
+anova(model_main, model_full_reduced)
+
+This gives us a model with four identifiable interaction terms.
+One further point is particularly interesting: only six of the 164 lines carry the G2 allele, and those six carry the same combination of G1 and G4 alleles. That means the apparent effect associated with this group could be driven by a small number of lines rather than a broadly replicated interaction.
+I'd next look at the lifespan values of those six lines compared with the other 158. That will help us understand what is driving the large increase in (R^2). Run:
+geno_model %>%
+  mutate(
+    G2_carrier = G2 == 2
+  ) %>%
+  group_by(G2_carrier) %>%
+  summarise(
+    n = n(),
+    mean_lifespan = mean(lifespan),
+    sd_lifespan = sd(lifespan),
+    median_lifespan = median(lifespan),
+    .groups = "drop"
+  )
+
+I would be especially interested in whether those six lines have unusually high or low lifespans.
+
+You:
+Okay, Can we make a simple regression model that shows the effect of the epistatic interaction.  I want to be able to have a preliminary value ofr the amount of variation in lifespan these variants cause within my experiment
+
+ChatGPT:
+Yes. I think the best preliminary analysis is a multiple linear regression that estimates the combined contribution of the six SNPs and their four distinguishable interaction terms to lifespan.
+There is one important detail from our previous analysis: although we started with five significant interactions, two of them (G1:G2 and G2:G4) are mathematically identical in your 164 lines. We should therefore include only one of those terms.
+This gives us a model with:
+
+Six SNP main effects.
+Four independently estimable interaction terms.
+Lifespan as the response variable.
+
+We'll use the model's (R^2) to estimate the proportion of lifespan variation explained by these genetic predictors within your experiment. We'll also report the partial (R^2) attributable to the interactions beyond the main effects.
+1. Fit the reduced model
+model_main <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6,
+  data = geno_model
+)
+
+model_epistasis <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 +
+    G2:G4 +
+    G2:G6 +
+    G2:G3 +
+    G2:G5,
+  data = geno_model
+)
+
+We retain G2:G4 as the representative of the two identical interaction terms and omit G1:G2.
+2. Quantify the variation explained
+results <- tibble(
+  model = c("Main effects", "Main effects + interactions"),
+  R2 = c(
+    summary(model_main)$r.squared,
+    summary(model_epistasis)$r.squared
+  ),
+  adjusted_R2 = c(
+    summary(model_main)$adj.r.squared,
+    summary(model_epistasis)$adj.r.squared
+  ),
+  residual_SD = c(
+    sigma(model_main),
+    sigma(model_epistasis)
+  )
+)
+
+results
+
+Then calculate the additional explanatory contribution of the interaction terms:
+partial_R2 <- (
+  deviance(model_main) - deviance(model_epistasis)
+) / deviance(model_main)
+
+additional_R2 <- (
+  summary(model_epistasis)$r.squared -
+  summary(model_main)$r.squared
+)
+
+partial_R2
+additional_R2
+
+These two values answer slightly different questions:
+
+Partial (R^2): What fraction of the variation left unexplained by the main-effects model is explained by adding interactions?
+Additional (R^2): How many percentage points of total lifespan variation are explained by adding interactions?
+
+3. Test the interaction terms jointly
+anova(model_main, model_epistasis)
+
+This tests whether the four independently estimable interaction terms collectively improve the model beyond the six individual SNP effects.
+4. Inspect the estimated effects
+summary(model_epistasis)
+
+This gives us the estimated coefficients, standard errors and individual p-values. The interaction coefficients describe how the association between one SNP and lifespan changes with the genotype at its partner SNP.
+
+What we want to report
+I would aim to produce a summary along these lines:
+
+
+
+Statistic
+What it tells us
+
+
+
+Number of lines
+Sample size used
+
+
+Number of SNPs
+Six
+
+
+Number of interaction terms
+Four estimable terms
+
+
+Main-effects (R^2)
+Variation explained by individual SNP effects
+
+
+Full-model (R^2)
+Variation explained by SNPs and interactions together
+
+
+Adjusted (R^2)
+Model fit accounting for model complexity
+
+
+Partial (R^2)
+Additional contribution of interactions
+
+
+Joint F-test p-value
+Evidence that interactions improve model fit
+
+
+One important distinction for your eventual write-up: this estimates the variation statistically explained by these variants in your experimental dataset. It does not establish that they cause that proportion of lifespan variation. The interactions were selected using the same dataset, so their apparent explanatory contribution is likely inflated.
+Run these analyses and share the output. We can turn it into a defensible preliminary estimate, with the appropriate interpretation for your project.
+
+You:
+how should i interpret this? >
+model_main <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6,
+  data = geno_model
+)
+model_epistasis <- lm(
+  lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 +
+    G2:G4 +
+    G2:G6 +
+    G2:G3 +
+    G2:G5,
+  data = geno_model
+)
+
+
+results <- tibble(
+  model = c("Main effects", "Main effects + interactions"),
+  R2 = c(
+    summary(model_main)$r.squared,
+    summary(model_epistasis)$r.squared
+  ),
+  adjusted_R2 = c(
+    summary(model_main)$adj.r.squared,
+    summary(model_epistasis)$adj.r.squared
+  ),
+  residual_SD = c(
+    sigma(model_main),
+    sigma(model_epistasis)
+  )
+)
+results
+A tibble: 2 × 4
+  model                           R2 adjusted_R2 residual_SD
+                                        
+1 Main effects                0.0178     -0.0197       10.0
+2 Main effects + interactions 0.337       0.294         8.36
+
+
+partial_R2 <- (
+  deviance(model_main) - deviance(model_epistasis)
+) / deviance(model_main)
+additional_R2 <- (
+  summary(model_epistasis)$r.squared -
+  summary(model_main)$r.squared
+)
+partial_R2
+additional_R2
+[1] 0.3249714
+[1] 0.3191879
+
+
+anova(model_main, model_epistasis)
+summary(model_epistasis)
+Analysis of Variance Table
+Model 1: lifespan ~ G1 + G2 + G3 + G4 + G5 + G6
+Model 2: lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 + G2:G4 + G2:G6 + G2:G3 +
+    G2:G5
+  Res.Df   RSS Df Sum of Sq      F    Pr(>F)
+1    157 15823                                  
+2    153 10681  4    5142.1 18.414 2.269e-12 ***
+Signif. codes:  0 ‘’ 0.001 ‘’ 0.01 ‘’ 0.05 ‘.’ 0.1 ‘ ’ 1
+Call:
+lm(formula = lifespan ~ G1 + G2 + G3 + G4 + G5 + G6 + G2:G4 +
+    G2:G6 + G2:G3 + G2:G5, data = geno_model)
+Residuals:
+     Min       1Q   Median       3Q      Max
+-27.4024  -5.3248   0.6481   5.4476  18.1119 
+Coefficients:
+            Estimate Std. Error t value Pr(>|t|)
+(Intercept)  56.2477     1.4153  39.742  < 2e-16 ***
+G1           -1.9729     0.7439  -2.652  0.00885 **
+G2           -5.8038     4.2372  -1.370  0.17277
+G3           -0.9340     0.6862  -1.361  0.17546
+G4           -0.8809     0.7099  -1.241  0.21657
+G5           -0.3058     0.6810  -0.449  0.65405
+G6            1.8441     0.7086   2.603  0.01016 *
+G2:G4         6.3184     2.3405   2.700  0.00772 **
+G2:G6        -4.8564     2.3621  -2.056  0.04149 *
+G2:G3         4.0285     2.3138   1.741  0.08368 .  
+G2:G5        -1.4486     3.7521  -0.386  0.69998
+Signif. codes:  0 ‘’ 0.001 ‘’ 0.01 ‘’ 0.05 ‘.’ 0.1 ‘ ’ 1
+Residual standard error: 8.355 on 153 degrees of freedom
+Multiple R-squared:  0.337,     Adjusted R-squared:  0.2937
+F-statistic: 7.776 on 10 and 153 DF,  p-value: 5.155e-10
+
+ChatGPT:
+I think this is a genuinely interesting preliminary result. The main finding is that the interaction terms collectively explain substantially more variation in lifespan than the six SNP main effects alone. There are, however, a few important distinctions in how we should describe that result.
+Let's walk through it.
+1. The main result: interactions improve explanatory power
+
+📊
+bar
+Proportion of observed lifespan variation explained by each model, using the same 164 lines.
+Model R²
+Six SNP main effects 1.78
+Six SNPs + four interactions 33.7
+Your results:
+
+
+
+Model
+R²
+Adjusted R²
+
+
+
+Six SNP main effects
+1.78%
+-1.97%
+
+
+Six SNPs + four interactions
+33.7%
+29.4%
+
+
+This suggests that the individual SNP effects, considered independently, explain very little of the variation in lifespan.
+When you introduce the interaction terms, the proportion of variation explained increases substantially.
+The difference is:
+[
+0.337-0.0178=0.3192
+]
+So the interactions add 31.9 percentage points of explained lifespan variation.
+This is probably the most intuitive number to communicate.
+2. What does the partial R² mean?
+Your partial R² is 0.325, or 32.5%.
+This asks a slightly different question:
+
+Of the variation that the six-SNP main-effects model could not explain, what proportion is explained by adding the interactions?
+
+The distinction is:
+
+Additional R²: 31.9% of total lifespan variation.
+Partial R²: 32.5% of the variation remaining after the main effects.
+
+Both are correct. For communicating the overall contribution within your experiment, I would lead with the additional R².
+3. The interactions are jointly significant
+Your nested model comparison gives:
+[
+F_{4,153}=18.414,\quad p=2.27\times10^{-12}
+]
+This is strong evidence that adding the four estimable interaction terms improves the model beyond the six main effects.
+Importantly, this is a joint test. It does not mean that every interaction is independently significant.
+Looking at the individual coefficients:
+
+
+
+Interaction
+Estimate
+P-value
+Interpretation
+
+
+
+G2 × G4
++6.32
+0.0077
+Positive interaction
+
+
+G2 × G6
+-4.86
+0.0415
+Negative interaction
+
+
+G2 × G3
++4.03
+0.0837
+Suggestive
+
+
+G2 × G5
+-1.45
+0.6998
+Little evidence
+
+
+The positive coefficients indicate that the joint genotype effect is greater than expected from the two individual genotype effects under this model. Negative coefficients indicate the opposite.
+These coefficients are in the units of lifespan, subject to the genotype dosage coding (0 or 2).
+4. What does the residual standard deviation tell us?
+The residual SD decreases from 10.0 to 8.36.
+In practical terms, the typical residual deviation from the fitted lifespan values is smaller after accounting for the interactions.
+That is another indication that the interaction model fits the observed data better.
+5. Important limitations
+There are three things I would be particularly careful about before making a biological claim.
+First, selection bias. These interactions were identified because they had exceptionally small p-values in this same dataset. Estimating their explanatory contribution in the same dataset will overestimate how well they are likely to predict lifespan in new lines.
+Second, the six G2-carrier lines. We previously established that only six lines carry the G2 allele, and all six have the same combination of G1 and G4 genotypes. The interaction estimates involving G2 may therefore be heavily influenced by those six lines.
+Third, population structure and relatedness. The regression currently treats the 164 lines as independent observations. Genetic relatedness or population structure could contribute to the apparent associations.
+
+6. How I would write this up provisionally
+For a preliminary results section, I would use something like:
+
+A multiple linear regression model incorporating six candidate SNPs and four independently estimable pairwise interaction terms explained 33.7% of the observed variation in female lifespan (adjusted R² = 0.294). In comparison, a model incorporating only the six SNP main effects explained 1.8% of the variation (adjusted R² = -0.020). Inclusion of the interaction terms increased the explained variation by 31.9 percentage points, with a significant improvement in model fit (F₄,₁₅₃ = 18.41, P = 2.27 × 10⁻¹²). These results suggest that non-additive genetic effects may contribute substantially to lifespan variation among the lines examined, although the magnitude of the apparent contribution requires independent validation.
+
+I would retain the word candidate and describe this as an exploratory result, given how the interactions were selected.
+7. What I would investigate next
+Before treating 33.7% as a meaningful estimate of genetic explanatory power, I would do one particularly important analysis: leave the six G2-carrier lines out and refit the model.
+Because all six carry the same G1/G2/G4 combination, they may be disproportionately responsible for the apparent interaction signal.
+If the model's explanatory power collapses when those six lines are removed, that tells us the result is driven by a very small genotype class. If it remains substantial, that would be more encouraging.
+That would be my next step before interpreting these interactions biologically.
+
+You:
+Great, now i have a analysis that looks for epistatic interactions accross the genome of drosophila and then finds a few significant loci and runs a linear regression on lifespan.
+
+ChatGPT:
+Exactly. You've now built a two-stage analysis pipeline for investigating the genetic architecture of female lifespan in the DGRP2 population.
+I would describe it as follows:
+Your epistasis analysis pipeline
+
+  
+    **1. Genome-wide genotype data**<text color="secondary" size="sm">DGRP2 lines · 36,476 LD-pruned SNPs · 193 lines</text>
+
+  
+  
+    
+  
+  
+    **2. Genome-wide pairwise epistasis scan**<text color="secondary" size="sm">PLINK quantitative epistasis regression</text>
+<text color="secondary" size="xs">Testing interactions between pairs of SNPs</text>
+
+  
+  
+    
+  
+  
+    **3. Identify candidate interacting loci**<text color="secondary" size="sm">Bonferroni-significant SNP pairs</text>
+
+  
+  
+    
+  
+  
+    **4. Extract genotypes at candidate loci**<text color="secondary" size="sm">Six unique SNPs from the five strongest pairs</text>
+
+  
+  
+    
+  
+  
+    **5. Multiple linear regression**<text color="secondary" size="sm">Six main effects + four distinguishable interaction terms</text>
+
+  
+  
+    
+  
+  
+    **6. Estimate explanatory contribution**<title size="2xl" color="success" tabularNums>33.7%</title>
+<text color="secondary" size="sm">Observed lifespan variation explained by the fitted model</text>
+
+  
+What makes this interesting biologically?
+You're approaching the problem from two complementary directions:
+
+Discovery: Are there pairs of loci whose joint effects on lifespan depart from what we would expect based on their individual effects?
+Phenotypic interpretation: How much variation in lifespan can be statistically explained by the candidate loci and their interactions?
+
+This is a useful framework for investigating whether genetic interactions contribute to complex trait variation beyond the effects of individual variants.
+One distinction I'd preserve in describing the work: your genome-wide scan identifies candidate interactions, while your subsequent regression estimates their combined explanatory contribution. The 33.7% is an in-sample estimate, not yet an independently validated estimate of the proportion of lifespan variation caused by these variants.
+Where I'd take the analysis next
+I think there are three particularly valuable next steps:
+
+Genotype combinations: Investigate the lifespan distributions associated with the different combinations of alleles at the candidate loci. This makes the interaction effects biologically interpretable.
+Robustness: Determine whether the explanatory contribution persists when the six G2-carrier lines are excluded, and whether individual lines disproportionately influence the result.
+Biological annotation: Map the candidate SNPs to genes and regulatory regions, then investigate whether the loci have plausible functional relationships.
+
+The eventual biological question is particularly compelling:
+To what extent does epistasis contribute to naturally occurring variation in lifespan, and can genome-wide interaction scans identify combinations of variants that help explain that variation?
+That's a coherent research question, and you've now got a working analytical framework to investigate it.
+
+If you want, I can:
+
+Explain biological implications of results
+Suggest next validation steps
+Propose visualization to explore genotype effects

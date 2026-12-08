@@ -1,0 +1,1088 @@
+DGRP2 epistasis plan (1)
+========================
+
+ChatGPT:
+Yes. PLINK needs a phenotype file containing one row per individual, with the individual identifier and phenotype value. We can create that now.
+For PLINK 1.9, the standard phenotype file is a whitespace-delimited text file. The simplest format is:
+FID IID lifespan
+1   1   63.1
+2   2   75.8
+3   3   63.9
+
+However, there's an important distinction: PLINK uses FID (family ID) and IID (individual ID). Since DGRP lines are effectively unrelated inbred lines for this analysis, we can use the DGRP ID for both.
+1. Create the PLINK phenotype file
+I suggest using -9 as PLINK's missing phenotype code.
+plink_pheno <- lifespan_data %>%
+  mutate(
+    FID = id,
+    IID = id,
+    lifespan = ifelse(is.na(lifespan), -9, lifespan)
+  ) %>%
+  select(FID, IID, lifespan)
+
+write.table(
+  plink_pheno,
+  file = "lifespan_standard_female.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
+
+This preserves all 201 DGRP lines, including the eight with missing measurements. PLINK will recognize -9 as missing.
+2. One important consideration
+We need to make sure the FID and IID values in this file match the identifiers in the genotype data. In particular, we should inspect the VCF sample names before assuming that PLINK will recognize these IDs.
+I would hold off on running PLINK until we've checked that match. The phenotype file is ready, but sample matching is essential to avoid accidentally analysing the wrong individuals.
+
+You:
+great, now we have the phenotype file for PLINK. let's work on filtering the VCF file and converting into to format expceted by PLINK. the vcf.gz is here: /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz
+
+ChatGPT:
+Great. I'd split this into two stages: inspect the VCF first, then convert it to PLINK format and apply QC filters.
+I would avoid filtering by MAF or missingness immediately. First, we want to understand the VCF's sample IDs and variant composition. In particular, the sample IDs must match the id values in lifespan_data and your PLINK phenotype file.
+1. Inspect the VCF
+Run these commands in your terminal:
+# List the first 20 sample IDs
+bcftools query -l /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | head -20
+
+# Count the number of samples
+bcftools query -l /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | wc -l
+
+# Get summary statistics for the VCF
+bcftools stats /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz > dgrp2_vcf_stats.txt
+
+And to get a quick count of the variant types:
+bcftools view -H -v snps /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | wc -l
+bcftools view -H -v indels /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | wc -l
+
+2. Convert the VCF to PLINK binary format
+Once we've inspected the sample IDs, we can create the initial PLINK files. Assuming you're using PLINK 1.9:
+plink \
+  --vcf /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz \
+  --double-id \
+  --allow-extra-chr \
+  --make-bed \
+  --out /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_raw
+
+This creates three files:
+
+
+
+File
+Contents
+
+
+
+dgrp2_raw.bed
+Genotype data in binary format
+
+
+dgrp2_raw.bim
+Variant information, including chromosome and position
+
+
+dgrp2_raw.fam
+Sample IDs and basic individual information
+
+
+--double-id assigns each VCF sample ID to both the PLINK family ID and individual ID. --allow-extra-chr accommodates Drosophila chromosome names such as 2L, 2R, 3L, and 3R.
+3. What we'll filter
+After conversion, we'll assess:
+
+Sample matching: Which VCF samples correspond to the 193 lines with lifespan measurements?
+Missing genotypes: Remove variants with excessive missingness.
+Minor allele frequency: Consider a provisional MAF threshold of 0.05, then assess sensitivity.
+Variant type: Decide whether to retain only biallelic SNPs or include other variant types.
+Monomorphic variants: Remove variants without genetic variation.
+
+I suggest running the inspection commands first and sharing the sample IDs and VCF statistics. That will let us make the conversion and filtering decisions based on the actual data, rather than applying arbitrary filters.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ 
+List the first 20 sample IDs
+bcftools query -l /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | head -20
+bash: bcftools: command not found
+
+ChatGPT:
+No problem. bcftools isn't installed or isn't available on your PATH. We have a couple of alternatives.
+First, check whether PLINK is installed:
+plink --version
+
+We can use PLINK itself to inspect and convert the VCF, so we don't necessarily need bcftools.
+Option 1: Inspect the VCF header using standard Unix tools
+Because your VCF is compressed with gzip, try:
+zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM'
+
+This prints the VCF header, including all sample IDs. It should be a long line.
+To count the samples:
+zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM' | awk '{print NF-9}'
+
+Option 2: Convert directly with PLINK
+If PLINK is installed, try:
+plink \
+  --vcf /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz \
+  --double-id \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_raw
+
+I'd start with the two inspection commands and share their output. The most important thing right now is determining how the VCF sample IDs correspond to your DGRP id column. We shouldn't assume they match until we've checked.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM'
+#CHROM  POS     ID      REF     ALT     QUAL    FILTER  INFO    FORMAT  line_21 line_26 line_28 line_31 line_32 line_38 line_40 line_41 line_42 line_45 line_48 line_49 line_57     line_59 line_69 line_73 line_75 line_83 line_85 line_88 line_91 line_93 line_100        line_101        line_105        line_109        line_129        line_136   line_138 line_142        line_149        line_153        line_158        line_161        line_176        line_177        line_181        line_189        line_195        line_208    line_217        line_223        line_227        line_228        line_229        line_233        line_235        line_237        line_239        line_256        line_280    line_287        line_301        line_303        line_304        line_306        line_307        line_309        line_310        line_313        line_315        line_317    line_318        line_319        line_320        line_321        line_324        line_325        line_332        line_335        line_336        line_338        line_340    line_348        line_350        line_352        line_354        line_355        line_356        line_357        line_358        line_359        line_360        line_361    line_362        line_365        line_367        line_370        line_371        line_373        line_374        line_375        line_377        line_379        line_380    line_381        line_382        line_383        line_385        line_386        line_390        line_391        line_392        line_395        line_397        line_399    line_405        line_406        line_409        line_426        line_427        line_437        line_439        line_440        line_441        line_443        line_461    line_486        line_491        line_492        line_502        line_505        line_508        line_509        line_513        line_517        line_528        line_530    line_531        line_535        line_551        line_555        line_559        line_563        line_566        line_584        line_589        line_595        line_596    line_627        line_630        line_634        line_639        line_642        line_646        line_703        line_705        line_707        line_712        line_714    line_716        line_721        line_727        line_730        line_732        line_737        line_738        line_748        line_757        line_761        line_765    line_774        line_776        line_783        line_786        line_787        line_790        line_796        line_799        line_801        line_802        line_804    line_805        line_808        line_810        line_812        line_818        line_819        line_820        line_821        line_822        line_832        line_837    line_843        line_849        line_850        line_852        line_853        line_855        line_857        line_859        line_861        line_879        line_882    line_884        line_887        line_890        line_892        line_894        line_897        line_900        line_907        line_908        line_911        line_913
+~/P00_Final_Project/BIOM5350_final_project/code$ zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM' | awk '{print NF-9}'
+205. it looks like the sample IDs are the ral_IDs from the phenotypes file with line_ in front of them. I'll go back and match the phenotype file to these sample IDs.  I do not have PLINK installed. can you write the code to install PLink and then put the VCF into the correct input format?
+
+ChatGPT:
+Excellent, we've established two important things:
+
+Your VCF contains 205 samples.
+Its sample IDs use the format line_XXX, and these appear to correspond to the ral_id column in the phenotype spreadsheet.
+
+One important correction to our earlier phenotype-file setup: we need to match the VCF using ral_id, not id, because the VCF contains IDs such as line_100, while your phenotype table has ral_id = 100. The id column is not the identifier we should use for this join.
+Let's fix the phenotype file first, then install PLINK 1.9 and convert the VCF.
+1. Recreate the phenotype file with matching IDs
+In R:
+lifespan_data <- phenotypes %>%
+  transmute(
+    FID = paste0("line_", ral_id),
+    IID = paste0("line_", ral_id),
+    lifespan = as.numeric(na_if(trimws(Lifespan_standard_female), "NA"))
+  )
+
+write.table(
+  lifespan_data,
+  file = "lifespan_standard_female.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
+
+This gives PLINK matching family and individual IDs, with the phenotype as the third column. The eight missing values remain NA; we'll tell PLINK how to interpret those when we run the analysis, or explicitly encode them as -9.
+I'd make one small adjustment to encode missing phenotypes as -9, PLINK's default missing-value code:
+lifespan_data <- lifespan_data %>%
+  mutate(lifespan = ifelse(is.na(lifespan), -9, lifespan))
+
+2. Install PLINK 1.9
+I'd recommend installing through Conda, particularly if you're working on a Linux research server or HPC environment.
+In your terminal:
+conda create -n plink19 -c conda-forge -c bioconda plink=1.9
+
+Activate the environment:
+conda activate plink19
+
+Check the installation:
+plink --version
+
+You should see a PLINK 1.9 version.
+3. Convert the VCF into PLINK format
+Once PLINK is installed, run:
+plink \
+  --vcf ../data/dgrp2.vcf.gz \
+  --double-id \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_raw
+
+I'm using relative paths here because your terminal is currently in the code directory.
+This will generate:
+
+
+
+File
+Purpose
+
+
+
+dgrp2_raw.bed
+Binary genotype data
+
+
+dgrp2_raw.bim
+Variant information
+
+
+dgrp2_raw.fam
+Sample IDs and phenotype metadata
+
+
+We are deliberately converting the unfiltered VCF first. We'll apply genotype QC after checking the converted data.
+4. Verify the conversion
+Run:
+wc -l ../data/dgrp2_raw.fam
+head ../data/dgrp2_raw.fam
+head ../data/dgrp2_raw.bim
+
+The .fam file should contain 205 rows, and its first two columns should contain matching IDs such as line_100.
+One thing to check next: how many of your 193 phenotyped lines are actually present in the 205 VCF samples. We can establish that overlap before filtering variants or running epistasis.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ conda create -n plink19 -c conda-forge -c bioconda plink=1.9
+bash: conda: command not found
+
+ChatGPT:
+No problem. It looks like Conda isn't installed either. We can install PLINK 1.9 directly using its precompiled Linux binary, which avoids needing Conda.
+1. Download and install PLINK 1.9
+Run these commands in your terminal:
+cd ~/P00_Final_Project/BIOM5350_final_project
+
+# Create a directory for software
+mkdir -p software
+cd software
+
+# Download the Linux 64-bit PLINK 1.9 binary
+wget https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20241022.zip
+
+# Unzip
+unzip plink_linux_x86_64_20241022.zip
+
+# Make executable
+chmod +x plink
+
+2. Check the installation
+./plink --version
+
+You should see the PLINK version information.
+To make plink available from anywhere in your project, add its directory to your PATH:
+echo 'export PATH="$HOME/P00_Final_Project/BIOM5350_final_project/software:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+
+Then test:
+plink --version
+
+3. Convert your VCF
+Return to your project code directory:
+cd ~/P00_Final_Project/BIOM5350_final_project/code
+
+Then run:
+plink \
+  --vcf ../data/dgrp2.vcf.gz \
+  --double-id \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_raw
+
+This should create the .bed, .bim, and .fam files.
+One caveat: if wget or unzip is also unavailable, let me know. We can use an alternative installation route. Also, if you're on a managed university HPC system, check whether PLINK is already available as a module (module avail plink) before installing software locally.
+
+You:
+cool, that worked. what is the next step?
+
+ChatGPT:
+Great. Now we should verify the conversion and match the phenotype samples to the genotype samples before doing any SNP filtering.
+This is an important checkpoint: we have 193 lines with lifespan measurements and 205 VCF samples, but we need to establish exactly how many overlap.
+1. Check the PLINK files
+From your code directory, run:
+wc -l ../data/dgrp2_raw.fam
+head ../data/dgrp2_raw.fam
+head ../data/dgrp2_raw.bim
+
+Expected:
+
+.fam: 205 rows, one per VCF sample.
+.bim: one row per variant.
+.bed: binary genotype data.
+
+The first two columns of the .fam file should contain IDs like line_21, line_26, etc.
+2. Match the phenotype IDs to the VCF IDs in R
+I'd do this in R so we can inspect the overlap and preserve a clear record of which lines are included.
+First, load the .fam file:
+fam <- read.table(
+  "../data/dgrp2_raw.fam",
+  header = FALSE,
+  stringsAsFactors = FALSE
+)
+
+colnames(fam) <- c("FID", "IID", "father", "mother", "sex", "phenotype")
+
+Now create the phenotype table using ral_id, which corresponds to the VCF sample names:
+lifespan_data <- phenotypes %>%
+  transmute(
+    FID = paste0("line_", ral_id),
+    IID = paste0("line_", ral_id),
+    lifespan = as.numeric(na_if(trimws(Lifespan_standard_female), "NA"))
+  ) %>%
+  filter(!is.na(lifespan))
+
+Find the lines present in both datasets:
+matched_lifespan <- lifespan_data %>%
+  semi_join(fam, by = c("FID", "IID"))
+
+nrow(matched_lifespan)
+
+And identify any phenotyped lines that are missing from the VCF:
+lifespan_data %>%
+  anti_join(fam, by = c("FID", "IID"))
+
+Also check how many VCF samples have no lifespan measurement:
+fam %>%
+  anti_join(lifespan_data, by = c("FID", "IID"))
+
+3. Write the matched phenotype file
+Once we've confirmed the overlap:
+write.table(
+  matched_lifespan,
+  file = "../data/lifespan_standard_female.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
+
+This file will contain only lines with both a genotype and a measured lifespan.
+4. What we'll do after matching
+Our next steps will be:
+
+Inspect the number of variants and chromosome names in the .bim file.
+Examine genotype missingness and allele frequencies.
+Apply appropriate SNP QC filters.
+Create the final filtered PLINK dataset.
+Run a small test to confirm PLINK correctly reads the phenotype file.
+
+For now, send me the output of nrow(matched_lifespan) and the first few rows of dgrp2_raw.bim. Then we can decide on sensible filtering thresholds for this DGRP dataset.
+
+You:
+now i have this: > head(plink_pheno)
+       FID      IID lifespan
+1 line_100 line_100    63.08
+2 line_101 line_101    75.83
+3 line_105 line_105    63.89
+4 line_109 line_109    60.60
+5 line_129 line_129    58.13
+6 line_136 line_136    76.56
+
+head(fam)
+  FID     IID father mother sex phenotype
+
+1 line_21 line_21      0      0   0        -9
+2 line_26 line_26      0      0   0        -9
+3 line_28 line_28      0      0   0        -9
+4 line_31 line_31      0      0   0        -9
+5 line_32 line_32      0      0   0        -9
+6 line_38 line_38      0      0   0        -9
+
+matched_lifespan <- plink_pheno %>%
+  semi_join(fam, by = c("FID", "IID"))
+nrow(matched_lifespan)
+[1] 201 I just need to remove the lines with no phenotypic measurement
+
+ChatGPT:
+Exactly. Your plink_pheno currently contains all 201 DGRP lines, including the 8 with missing lifespan measurements. Filter those out before matching:
+plink_pheno <- plink_pheno %>%
+  filter(!is.na(lifespan))
+
+Then match to the VCF samples:
+matched_lifespan <- plink_pheno %>%
+  semi_join(fam, by = c("FID", "IID"))
+
+Check:
+nrow(plink_pheno)       # Should be 193
+nrow(matched_lifespan)  # Should be 193
+
+Since all 193 phenotyped lines appear to be present in the VCF, we can use this matched table as our PLINK phenotype file.
+Write it out:
+write.table(
+  matched_lifespan,
+  file = "../data/lifespan_standard_female.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE
+)
+
+One important detail: the file should have the header FID IID lifespan, and the missing values should already be excluded.
+
+You:
+cool, that is done.  onto the next step
+
+ChatGPT:
+Great. The next step is genotype quality control (QC). Before filtering, let's inspect the converted PLINK dataset so we can choose thresholds based on the actual DGRP2 data.
+I would do this in two stages: first characterize the variants, then apply filters.
+1. Inspect the genotype dataset
+From your code directory, run:
+# Number of samples
+wc -l ../data/dgrp2_raw.fam
+
+# Number of variants
+wc -l ../data/dgrp2_raw.bim
+
+# Inspect chromosome distribution
+awk '{print $1}' ../data/dgrp2_raw.bim | sort | uniq -c
+
+# Inspect variant types and IDs
+head ../data/dgrp2_raw.bim
+
+The .bim columns are:
+
+Chromosome
+Variant ID
+Genetic distance
+Base-pair position
+Allele 1
+Allele 2
+
+We particularly want to see how chromosomes are represented and whether the variant IDs are unique.
+2. Generate initial QC reports
+Run PLINK without filtering anything yet:
+plink \
+  --bfile ../data/dgrp2_raw \
+  --allow-extra-chr \
+  --missing \
+  --freq \
+  --het \
+  --out ../data/dgrp2_qc_initial
+
+This generates three useful reports:
+
+
+
+File
+What it tells us
+
+
+
+dgrp2_qc_initial.lmiss
+Missing genotype rate for each SNP
+
+
+dgrp2_qc_initial.imiss
+Missing genotype rate for each sample
+
+
+dgrp2_qc_initial.frq
+Allele frequencies and minor allele frequencies
+
+
+dgrp2_qc_initial.het
+Observed heterozygosity and inbreeding estimates
+
+
+The heterozygosity report is worth inspecting because DGRP lines are highly inbred. We should look for unexpectedly heterozygous samples rather than assume every heterozygous call is an error.
+3. What filtering thresholds should we consider?
+My provisional starting points would be:
+
+
+
+Filter
+Initial threshold
+Reason
+
+
+
+SNP missingness
+10% maximum
+Exclude poorly genotyped variants
+
+
+Sample missingness
+10% maximum
+Exclude poorly genotyped lines
+
+
+Minor allele frequency
+0.05 minimum
+Avoid very rare alleles with limited power
+
+
+Monomorphic variants
+Remove
+Cannot contribute to an interaction test
+
+
+I would also restrict the initial analysis to biallelic SNPs. We can revisit these decisions after seeing the QC reports.
+One important point: epistasis testing has substantial computational and statistical costs, so we want to reduce the number of variants without unnecessarily discarding potentially informative variation.
+4. Send me these results
+Once you've run the commands, share:
+wc -l ../data/dgrp2_raw.bim
+head ../data/dgrp2_qc_initial.lmiss
+head ../data/dgrp2_qc_initial.imiss
+head ../data/dgrp2_qc_initial.frq
+head ../data/dgrp2_qc_initial.het
+
+Then we can decide on the actual filters and generate the final PLINK dataset for the lifespan epistasis analysis.
+
+You:
+do we need to filter out samples for which we do not have phenotypic data? ~/P00_Final_Project/BIOM5350_final_project/code$ # Number of samples
+wc -l ../data/dgrp2_raw.fam
+Number of variants
+wc -l ../data/dgrp2_raw.bim
+Inspect chromosome distribution
+awk '{print $1}' ../data/dgrp2_raw.bim | sort | uniq -c
+Inspect variant types and IDs
+head ../data/dgrp2_raw.bim
+205 ../data/dgrp2_raw.fam
+4438427 ../data/dgrp2_raw.bim
+ 600826 23
+1013829 2L
+ 824946 2R
+1001554 3L
+ 986692 3R
+  10580 4
+4       4_2537_DEL      0       2537    C       CTCCGC
+4       4_4164_DEL      0       4164    G       GTTTGTTGCTTCTCTCACCCTGTCCTGCTCCATGGCCCTGAGGATCGGCGCCGGCGGGCGATCCATGGACACTTGGAGGCATGCCCACTGCTGGTGAGTACACTGGCCAACATTGTGCGTTTGAGGCAGCCGCTCCTGTCTCCATCGAGCCGCCGCGACCCGGAAAATTTTGAG
+4       4_12125_DEL     0       12125   TGCGA   T
+4       4_12161_DEL     0       12161   GCC     G
+4       4_12165_SNP     0       12165   C       T
+4       4_13272_DEL     0       13272   A       ACACTAGAATAATTCTAGACACTAGAATTATTC
+4       4_13348_DEL     0       13348   C       CAC
+4       4_20339_SNP     0       20339   G       T
+4       4_20348_SNP     0       20348   G       A
+4       4_20354_SNP     0       20354   C       T
+
+ChatGPT:
+Yes, absolutely. For this analysis, we should exclude samples without lifespan measurements before calculating genotype QC statistics and running epistasis.
+You have:
+
+205 total VCF samples.
+193 samples with lifespan measurements.
+12 samples without lifespan measurements.
+
+There is no benefit to retaining those 12 samples in this particular analysis. Including them in genotype QC could also affect allele-frequency and missingness estimates unnecessarily.
+1. Create a list of samples to retain
+Since your phenotype file already contains the matched 193 lines, we can use it directly.
+In R, write a PLINK keep file:
+write.table(
+  matched_lifespan %>% select(FID, IID),
+  file = "../data/lifespan_samples.keep",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = FALSE
+)
+
+2. Create a phenotype-matched genotype dataset
+Run:
+plink \
+  --bfile ../data/dgrp2_raw \
+  --keep ../data/lifespan_samples.keep \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_lifespan
+
+This creates a dataset containing only the 193 phenotyped lines.
+Check:
+wc -l ../data/dgrp2_lifespan.fam
+
+Expected output:
+193 ../data/dgrp2_lifespan.fam
+
+3. Important observation about your variants
+Your dataset contains 4,438,427 variants, distributed across:
+
+
+
+Chromosome
+Variants
+
+
+
+2L
+1,013,829
+
+
+2R
+824,946
+
+
+3L
+1,001,554
+
+
+3R
+986,692
+
+
+4
+10,580
+
+
+23
+600,826
+
+
+Chromosome 23 is likely the X chromosome in this dataset, but let's verify its identity from the VCF metadata before making that assumption.
+Also, your .bim contains indels and potentially multiallelic-derived records, not just SNPs. For our initial epistasis analysis, I suggest restricting to biallelic SNPs.
+4. Next step
+Once we've created dgrp2_lifespan, we'll:
+
+Extract biallelic SNPs.
+Calculate allele frequencies and genotype missingness using the 193 samples.
+Apply MAF and missingness filters.
+Reassess how many variants remain.
+
+This gives us a clean genotype dataset specifically matched to the lifespan phenotype.
+
+You:
+cool, let's do it
+
+ChatGPT:
+Let's create the 193-sample dataset and then extract biallelic SNPs.
+1. Keep only the 193 phenotyped lines
+Run in your terminal:
+plink \
+  --bfile ../data/dgrp2_raw \
+  --keep ../data/lifespan_samples.keep \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_lifespan
+
+Verify:
+wc -l ../data/dgrp2_lifespan.fam
+
+You should get 193.
+2. Extract biallelic SNPs
+Your original dataset contains indels as well as SNPs. For our first epistasis analysis, let's focus on biallelic SNPs.
+plink \
+  --bfile ../data/dgrp2_lifespan \
+  --allow-extra-chr \
+  --snps-only just-acgt \
+  --max-alleles 2 \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_snps
+
+This retains SNPs with standard A/C/G/T alleles and excludes indels and multiallelic variants.
+3. Check how many variants remain
+wc -l ../data/dgrp2_lifespan_snps.bim
+
+Compare the original and filtered counts:
+echo "Original variants:"
+wc -l ../data/dgrp2_raw.bim
+
+echo "Biallelic SNPs, matched samples:"
+wc -l ../data/dgrp2_lifespan_snps.bim
+
+4. Generate QC reports
+Now calculate missingness and allele frequencies using only the 193 lines:
+plink \
+  --bfile ../data/dgrp2_lifespan_snps \
+  --allow-extra-chr \
+  --missing \
+  --freq \
+  --het \
+  --out ../data/dgrp2_lifespan_qc
+
+This produces:
+
+.lmiss: missingness per SNP.
+.imiss: missingness per sample.
+.frq: allele frequencies.
+.het: heterozygosity estimates.
+
+Send me the remaining SNP count and the first few lines of the .frq and .lmiss files. Then we'll decide on MAF and missingness thresholds rather than filtering blindly.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ plink 
+  --bfile ../data/dgrp2_lifespan 
+  --allow-extra-chr 
+  --snps-only just-acgt 
+  --max-alleles 2 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_snps
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/dgrp2_lifespan_snps.log.
+Options in effect:
+  --allow-extra-chr
+  --bfile ../data/dgrp2_lifespan
+  --make-bed
+  --max-alleles 2
+  --out ../data/dgrp2_lifespan_snps
+  --snps-only just-acgt
+Error: Unrecognized flag ('--max-alleles').
+For more information, try "plink --help " or "plink --help | more".
+
+ChatGPT:
+Good catch. --max-alleles is not a valid PLINK 1.9 flag. I gave you an incorrect option.
+In PLINK 1.9, --snps-only just-acgt already excludes indels and variants with non-single-base alleles. We can simply remove --max-alleles.
+Try:
+plink \
+  --bfile ../data/dgrp2_lifespan \
+  --allow-extra-chr \
+  --snps-only just-acgt \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_snps
+
+One additional distinction: this filters to SNPs with A/C/G/T alleles, but we should verify that the original VCF's multiallelic sites were handled as expected during conversion.
+Once this completes, check:
+wc -l ../data/dgrp2_lifespan_snps.bim
+
+Then generate the QC reports:
+plink \
+  --bfile ../data/dgrp2_lifespan_snps \
+  --allow-extra-chr \
+  --missing \
+  --freq \
+  --het \
+  --out ../data/dgrp2_lifespan_qc
+
+Send me the resulting SNP count and we'll proceed with the filtering thresholds.
+
+You:
+plink 
+  --bfile ../data/dgrp2_lifespan 
+  --allow-extra-chr 
+  --snps-only just-acgt 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_snps
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/dgrp2_lifespan_snps.log.
+Options in effect:
+  --allow-extra-chr
+  --bfile ../data/dgrp2_lifespan
+  --make-bed
+  --out ../data/dgrp2_lifespan_snps
+  --snps-only just-acgt
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+3963420 out of 4438427 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/dgrp2_lifespan_snps.nosex .
+Using 1 thread (no multithreaded calculations invoked).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.958497.
+3963420 variants and 193 people pass filters and QC.
+Note: No phenotypes present.
+--make-bed to ../data/dgrp2_lifespan_snps.bed + ../data/dgrp2_lifespan_snps.bim
+
+../data/dgrp2_lifespan_snps.fam ... done.
+
+ChatGPT:
+Excellent. The conversion worked.
+We now have:
+
+
+
+Metric
+Result
+
+
+
+DGRP lines
+193
+
+
+Original variants
+4,438,427
+
+
+SNPs retained
+3,963,420
+
+
+Variants excluded
+475,007
+
+
+Overall genotyping rate
+95.85%
+
+
+One thing worth noting: PLINK reports No phenotypes present. That's expected because the phenotype file hasn't been attached to this genotype dataset yet. We'll supply it when we run the epistasis analysis.
+Next: Generate genotype QC reports
+Run:
+plink \
+  --bfile ../data/dgrp2_lifespan_snps \
+  --allow-extra-chr \
+  --missing \
+  --freq \
+  --het \
+  --out ../data/dgrp2_lifespan_qc
+
+This will produce the missingness and allele-frequency reports.
+Then inspect the results
+Run:
+head ../data/dgrp2_lifespan_qc.lmiss
+head ../data/dgrp2_lifespan_qc.imiss
+head ../data/dgrp2_lifespan_qc.frq
+head ../data/dgrp2_lifespan_qc.het
+
+And get the distributions of MAF and SNP missingness in R:
+library(tidyverse)
+
+freq <- read_table("../data/dgrp2_lifespan_qc.frq")
+missing <- read_table("../data/dgrp2_lifespan_qc.lmiss")
+
+summary(freq$MAF)
+summary(missing$F_MISS)
+
+One methodological consideration: because this is an epistasis analysis, I don't want to apply an overly aggressive MAF filter. Rare variants can contribute to interactions, although their statistical power is limited. Let's inspect the distributions first and then decide whether MAF 0.05 is appropriate or whether a less restrictive threshold makes sense.
+
+You:
+library(tidyverse)
+freq <- read_table("/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq")
+missing <- read_table("/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss")
+summary(freq$MAF)
+summary(missing$F_MISS)
+── Column specification ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+cols(
+  CHR = col_double(),
+  SNP = col_character(),
+  A1 = col_character(),
+  A2 = col_character(),
+  MAF = col_double(),
+  NCHROBS = col_double()
+)
+|==================================================================| 100% 204 MB
+Warning: 3432094 parsing failures.
+   row col               expected actual                                                                             file
+531327 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq'
+531328 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq'
+531329 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq'
+531330 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq'
+531331 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq'
+...... ... ...................... ...... ................................................................................
+See problems(...) for more details.
+── Column specification ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+cols(
+  CHR = col_double(),
+  SNP = col_character(),
+  N_MISS = col_double(),
+  N_GENO = col_double(),
+  F_MISS = col_double()
+)
+|==================================================================| 100% 185 MB
+Warning: 3432094 parsing failures.
+   row col               expected actual                                                                               file
+531327 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss'
+531328 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss'
+531329 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss'
+531330 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss'
+531331 CHR no trailing characters     2L '/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss'
+...... ... ...................... ...... ..................................................................................
+See problems(...) for more details.
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.    NA's
+0.00000 0.01036 0.03704 0.10863 0.16930 0.50000       2
+    Min.  1st Qu.   Median     Mean  3rd Qu.     Max.
+0.000000 0.005181 0.020730 0.041502 0.051810 1.000000
+
+ChatGPT:
+Your QC results are useful, and there's a small issue with how R imported the files. It hasn't interpreted the chromosome names correctly.
+1. Fix the chromosome parsing
+Your dataset has chromosome names such as 2L, 2R, 3L, and 3R. read_table() guessed that CHR was numeric, causing thousands of parsing warnings.
+Read both files again, explicitly treating chromosome as character:
+freq <- read_table(
+  "/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.frq",
+  col_types = cols(CHR = col_character()),
+  show_col_types = FALSE
+)
+
+missing <- read_table(
+  "/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc.lmiss",
+  col_types = cols(CHR = col_character()),
+  show_col_types = FALSE
+)
+
+Now check:
+summary(freq$MAF)
+summary(missing$F_MISS)
+
+2. What your initial results tell us
+Minor allele frequency (MAF)
+
+
+
+Statistic
+MAF
+
+
+
+Minimum
+0
+
+
+25th percentile
+0.010
+
+
+Median
+0.037
+
+
+Mean
+0.109
+
+
+75th percentile
+0.169
+
+
+Maximum
+0.500
+
+
+This is interesting. Half of your variants have MAF below approximately 0.037.
+A MAF threshold of 0.05 would therefore remove a substantial proportion of the variants.
+Genotype missingness
+
+
+
+Statistic
+Missingness
+
+
+
+Median
+2.07%
+
+
+Mean
+4.15%
+
+
+75th percentile
+5.18%
+
+
+Maximum
+100%
+
+
+The average genotyping rate of 95.85% is reasonable, but some individual variants have very high missingness.
+3. Let's quantify the effect of different filters
+Rather than immediately choosing MAF 0.05, I'd compare several thresholds.
+Run:
+# Proportion of variants retained under different MAF thresholds
+maf_summary <- tibble(
+  threshold = c(0, 0.01, 0.02, 0.05, 0.10),
+  variants_retained = map_int(
+    threshold,
+    ~ sum(freq$MAF >= .x, na.rm = TRUE)
+  )
+) %>%
+  mutate(
+    proportion_retained = variants_retained / nrow(freq)
+  )
+
+maf_summary
+
+And for missingness:
+missing_summary <- tibble(
+  threshold = c(0.01, 0.05, 0.10, 0.20),
+  variants_retained = map_int(
+    threshold,
+    ~ sum(missing$F_MISS <= .x, na.rm = TRUE)
+  )
+) %>%
+  mutate(
+    proportion_retained = variants_retained / nrow(missing)
+  )
+
+missing_summary
+
+4. My initial preference
+For this project, I'd lean toward:
+
+MAF ≥ 0.02 as a starting point.
+SNP missingness ≤ 10%.
+Exclude monomorphic variants.
+Retain the 193 matched lines unless sample-level QC reveals a serious issue.
+
+The reason I'd consider MAF 0.02 rather than 0.05 is that we're specifically interested in interactions. We don't want to discard potentially informative variants unnecessarily, although rare variants will have limited power in a sample of 193 lines.
+Send me the two threshold tables. We can then settle on filters and quantify exactly how many SNPs will enter the epistasis analysis.
+
+You:
+maf_summary <- tibble(
+  threshold = c(0, 0.01, 0.02, 0.05, 0.10),
+  variants_retained = map_int(
+    threshold,
+    ~ sum(freq$MAF >= .x, na.rm = TRUE)
+  )
+) %>%
+  mutate(
+    proportion_retained = variants_retained / nrow(freq)
+  )
+maf_summary
+A tibble: 5 × 3
+  threshold variants_retained proportion_retained
+                                  
+1      0              3963418               1.000
+2      0.01           3091491               0.780
+3      0.02           2464582               0.622
+4      0.05           1797555               0.454
+5      0.1            1352891               0.341
+
+missing_summary <- tibble(
+  threshold = c(0.01, 0.05, 0.10, 0.20),
+  variants_retained = map_int(
+    threshold,
+    ~ sum(missing$F_MISS <= .x, na.rm = TRUE)
+  )
+) %>%
+  mutate(
+    proportion_retained = variants_retained / nrow(missing)
+  )
+
+missing_summary
+A tibble: 4 × 3
+  threshold variants_retained proportion_retained
+                                  
+1      0.01           1265857               0.319
+2      0.05           2910621               0.734
+3      0.1            3654330               0.922
+4      0.2            3859747               0.974.  I think i'd rather be conservative withthese filters and lose variants rather than preserve rare variants
+
+ChatGPT:
+That makes sense, particularly for an epistasis scan. With 193 lines, rare alleles will produce very small genotype classes, making interaction estimates unstable and reducing power. I'd favour a relatively stringent, defensible QC set rather than retaining variants simply to maximise coverage.
+Based on your summaries, I'd suggest:
+
+
+
+Filter
+Proposed threshold
+Variants retained
+
+
+
+Minor allele frequency
+MAF ≥ 0.05
+1,797,555 (45.4%)
+
+
+Variant missingness
+F_MISS ≤ 0.05
+2,910,621 (73.4%)
+
+
+These are the counts for each filter independently. The number retained after applying both will be lower, and we should calculate that directly.
+My proposed starting thresholds:
+
+MAF ≥ 0.05: excludes variants where the minor allele is present in fewer than roughly 10 of your 193 lines, assuming diploid genotypes.
+Missingness ≤ 0.05: requires at least 95% of genotypes to be called at each variant.
+
+One caveat: MAF alone doesn't guarantee adequate genotype counts for an interaction. Some variants with MAF just above 0.05 can still have sparse genotype combinations when paired with another SNP. We'll need to keep that in mind when interpreting the results.
+Apply both filters
+Let's create a filtered dataset, while keeping the original files untouched:
+plink \
+  --bfile ../data/dgrp2_lifespan_snps \
+  --allow-extra-chr \
+  --maf 0.05 \
+  --geno 0.05 \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_qc05
+
+Then check the number of variants and samples retained:
+wc -l ../data/dgrp2_lifespan_qc05.bim
+wc -l ../data/dgrp2_lifespan_qc05.fam
+
+I'd also like to inspect the per-sample missingness before proceeding. We don't want to exclude a substantial number of samples unnecessarily, but a poorly genotyped line could affect many interaction tests.
+plink \
+  --bfile ../data/dgrp2_lifespan_qc05 \
+  --allow-extra-chr \
+  --missing \
+  --out ../data/dgrp2_lifespan_qc05_missing
+
+In R:
+sample_missing <- read_table(
+  "../data/dgrp2_lifespan_qc05_missing.imiss",
+  show_col_types = FALSE
+)
+
+summary(sample_missing$F_MISS)
+
+One important point for the next stage: even after these filters, you may retain well over a million SNPs. An exhaustive pairwise scan at that scale is computationally impractical. We'll need to decide how to construct a genome-wide, LD-pruned marker set for the initial epistasis scan, rather than assuming these QC filters alone make the scan feasible.
+Send me the filtered variant count and the sample missingness summary, and we'll take the next step.
+
+If you want, I can:
+
+Apply MAF ≥ 0.05 and missingness ≤ 10%
+Prepare PLINK command for filtering SNPs
+Summarize impact of QC filters on variant counts

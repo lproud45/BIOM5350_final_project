@@ -1,0 +1,1151 @@
+DGRP2 epistasis plan (3)
+========================
+
+You:
+why is it saying there are no phenotypes present? ~/P00_Final_Project/BIOM5350_final_project/code$ time plink 
+  --bfile ../data/dgrp2_lifespan_pruned 
+  --extract ../data/epistasis_pilot.snplist 
+  --allow-extra-chr 
+  --epistasis 
+  --epi1 0.0001 
+  --out ../data/epistasis_pilot
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_pilot.log.
+Options in effect:
+  --allow-extra-chr
+  --bfile ../data/dgrp2_lifespan_pruned
+  --epi1 0.0001
+  --epistasis
+  --extract ../data/epistasis_pilot.snplist
+  --out ../data/epistasis_pilot
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+36476 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/epistasis_pilot.nosex .
+193 phenotype values loaded from .fam.
+--extract: 1000 variants remaining.
+Warning: Ignoring phenotypes of missing-sex samples.  If you don't want those
+phenotypes to be ignored, use the --allow-no-sex flag.
+Using up to 15 threads (change this with --threads).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.964326.
+1000 variants and 193 people pass filters and QC.
+Note: No phenotypes present.
+Segmentation fault         (core dumped) plink --bfile ../data/dgrp2_lifespan_pruned --extract ../data/epistasis_pilot.snplist --allow-extra-chr --epistasis --epi1 0.0001 --out ../data/epistasis_pilot
+real    0m11.581s
+user    0m5.993s
+sys     0m5.382s
+
+You:
+The phenotypic data is female life span. the sex is all female
+
+ChatGPT:
+The issue is not that your lifespan measurements are missing. PLINK successfully loaded all 193 phenotype values, but then discarded them because it thinks all 193 samples have unknown sex.
+The key lines are:
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+193 phenotype values loaded from .fam.
+Warning: Ignoring phenotypes of missing-sex samples.
+...
+Note: No phenotypes present.
+
+This is a distinction between the phenotype (female lifespan) and the sex field in the PLINK .fam file. PLINK does not infer that a sample is female just because its phenotype measures female lifespan.
+Your .fam file currently has 0 in column 5 for every sample, which PLINK interprets as unknown sex. PLINK expects 1 for male and 2 for female.
+Quick fix
+Add --allow-no-sex to your command:
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --extract ../data/epistasis_pilot.snplist \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --epistasis \
+  --epi1 0.0001 \
+  --out ../data/epistasis_pilot
+
+This tells PLINK to retain phenotype values even when sex is coded as unknown. It does not change the sex assignments in your dataset. 
+Better fix: correctly encode all samples as female
+Since you know all 193 flies are female, I'd actually recommend correcting the .fam metadata. The fifth column is the sex code, so we can set it to 2 for every sample while preserving the sixth-column lifespan values.
+First, create a separate dataset:
+cp ../data/dgrp2_lifespan_pruned.bed \
+   ../data/dgrp2_lifespan_pruned_female.bed
+
+cp ../data/dgrp2_lifespan_pruned.bim \
+   ../data/dgrp2_lifespan_pruned_female.bim
+
+awk 'BEGIN {OFS="\t"} {$5=2; print}' \
+  ../data/dgrp2_lifespan_pruned.fam \
+  > ../data/dgrp2_lifespan_pruned_female.fam
+
+Check that the sex column is now correct:
+awk '{print $5}' ../data/dgrp2_lifespan_pruned_female.fam | sort | uniq -c
+
+Expected:
+193 2
+
+Then run the pilot using this corrected dataset:
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned_female \
+  --extract ../data/epistasis_pilot.snplist \
+  --allow-extra-chr \
+  --epistasis \
+  --epi1 0.0001 \
+  --out ../data/epistasis_pilot
+
+You should now see:
+193 people (0 males, 193 females, 0 ambiguous) loaded from .fam.
+193 phenotype values loaded from .fam.
+
+And importantly, no Note: No phenotypes present.
+The segmentation fault is likely a consequence of the analysis reaching the epistasis stage without usable phenotypes. Let's fix the metadata and see whether the pilot completes before changing anything else.
+
+You:
+Hmm. I think i would prefer to use the 
+ --allow-no-sex 
+
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --extract ../data/epistasis_pilot.snplist \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --epistasis \
+  --epi1 0.0001 \
+  --out ../data/epistasis_pilot
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_pilot.log.
+Options in effect:
+  --allow-extra-chr
+  --allow-no-sex
+  --bfile ../data/dgrp2_lifespan_pruned
+  --epi1 0.0001
+  --epistasis
+  --extract ../data/epistasis_pilot.snplist
+  --out ../data/epistasis_pilot
+
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+36476 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/epistasis_pilot.nosex .
+193 phenotype values loaded from .fam.
+--extract: 1000 variants remaining.
+Using up to 15 threads (change this with --threads).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.964326.
+1000 variants and 193 people pass filters and QC.
+Phenotype data is quantitative.
+QT --epistasis to ../data/epistasis_pilot.epi.qt ... done.          
+484816 valid tests performed, summary written to
+../data/epistasis_pilot.epi.qt.summary .
+
+real    0m0.077s
+user    0m0.171s
+sys     0m0.023s
+
+ChatGPT:
+Perfect. This is exactly what we wanted. --allow-no-sex is a perfectly reasonable choice here because sex is not a variable in your analysis: all 193 phenotyped lines represent female lifespan measurements. There's no need to modify the original .fam metadata just to satisfy PLINK's default behaviour.
+And the pilot completed successfully!
+What the output tells us
+193 phenotype values loaded from .fam.
+...
+Phenotype data is quantitative.
+QT --epistasis to ../data/epistasis_pilot.epi.qt ... done.
+484816 valid tests performed
+
+A few things worth noting:
+
+1,000 SNPs were successfully included.
+193 lines were retained.
+484,816 valid pairwise tests were performed. This is exactly (\binom{1000}{2}), meaning every unique pair was tested.
+PLINK recognised lifespan as a quantitative phenotype and completed its quantitative-trait epistasis procedure.
+Runtime was approximately 0.08 seconds.
+
+Next: inspect the results
+Let's look at the summary first:
+cat ../data/epistasis_pilot.epi.qt.summary
+
+Then inspect the results file:
+head ../data/epistasis_pilot.epi.qt
+
+I'm particularly interested in the columns PLINK reports, the distribution of interaction p-values, and how many pairs pass the reporting threshold of 0.0001.
+One important distinction: --epi1 0.0001 is a reporting threshold, not a significance threshold adjusted for the 484,816 tests. We'll need to account for multiple testing when interpreting the results.
+Send me those outputs and we can assess the pilot before scaling up to all 36,476 SNPs.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ head ../data/epistasis_pilot.epi.qt
+CHR1              SNP1 CHR2              SNP2     BETA_INT         STAT            P
+  2L      2L_99417_SNP   2R   2R_17971040_SNP      4.94549      15.2384     9.48e-05
+  2L     2L_563676_SNP   3L    3L_7301504_SNP      -3.5476      15.1488     9.94e-05
+  2L    2L_1215273_SNP   2L    2L_5862113_SNP      5.28161      16.6976    4.386e-05
+  2L    2L_1215273_SNP   3R   3R_16985931_SNP      -5.6217      16.5442    4.755e-05
+  2L    2L_2124832_SNP   3L    3L_4788712_SNP      5.45101      16.9057    3.931e-05
+  2L    2L_2174658_SNP   3L   3L_17218972_SNP     -3.33204      17.7738    2.489e-05
+  2L    2L_2334084_SNP   3L   3L_15448546_SNP     -9.85579      16.6694    4.452e-05
+  2L    2L_2380633_SNP   3R   3R_14248039_SNP      -5.7791      15.9406    6.539e-05
+  2L    2L_2817434_SNP   2L    2L_8493234_SNP     -3.98658      15.9959    6.351e-05
+~/P00_Final_Project/BIOM5350_final_project/code$ head ../data/epistasis_pilot.epi.qt.summary
+ CHR               SNP        N_SIG        N_TOT         PROP   BEST_CHISQ BEST_CHR          BEST_SNP
+  2L      2L_99417_SNP           33          925      0.03568        15.24   2R   2R_17971040_SNP
+  2L     2L_511419_SNP           33          985       0.0335        14.74   3R   3R_11950846_SNP
+  2L     2L_563676_SNP           23          985      0.02335        15.15   3L    3L_7301504_SNP
+  2L     2L_583533_SNP            4          984     0.004065        8.575   2R   2R_13722342_SNP
+  2L     2L_683488_SNP            0          854            0        4.405   2R    2R_6203901_SNP
+  2L     2L_746134_SNP            0          971            0        6.537   2L   2L_16867714_SNP
+  2L     2L_894230_SNP            9          995     0.009045        9.609   3R   3R_21496114_SNP
+  2L     2L_972436_SNP            3          993     0.003021        8.467   2R   2R_14702000_SNP
+  2L    2L_1044326_SNP            7          973     0.007194         10.7   3R   3R_10279228_SNP
+
+ChatGPT:
+Great, the pilot has produced both expected output files. The results also tell us something useful about how PLINK is reporting the tests.
+1. The .epi.qt file: individual SNP-pair results
+Each row represents one pair of SNPs:
+
+
+
+Column
+Meaning
+
+
+
+CHR1, SNP1
+First SNP
+
+
+CHR2, SNP2
+Second SNP
+
+
+BETA_INT
+Estimated interaction coefficient
+
+
+STAT
+Test statistic
+
+
+P
+Interaction-test p-value
+
+
+For example:
+2L  2L_99417_SNP  2R  2R_17971040_SNP  4.94549  15.2384  9.48e-05
+
+This is a pair of SNPs on different chromosome arms. The positive interaction coefficient indicates a positive estimated interaction on the scale of the fitted model. It does not by itself mean that both alleles increase lifespan.
+One important point: the file contains only pairs that pass your --epi1 0.0001 reporting threshold. It is not a complete table of all 484,816 tests.
+2. The .epi.qt.summary file: results grouped by SNP
+This file summarises the pairwise results for each SNP:
+
+
+
+Column
+Meaning
+
+
+
+SNP
+Focal SNP
+
+
+N_SIG
+Number of partner SNPs passing the reporting threshold
+
+
+N_TOT
+Number of valid pairwise tests involving that SNP
+
+
+PROP
+N_SIG / N_TOT
+
+
+BEST_CHISQ
+Largest test statistic among its interactions
+
+
+BEST_CHR, BEST_SNP
+Partner SNP in that strongest interaction
+
+
+For instance, 2L_99417_SNP has 33 partner SNPs passing the threshold out of 925 valid tests.
+This summary can be useful for identifying SNPs that repeatedly appear in low-p-value interactions, although it is not itself a test of whether a SNP is an epistatic hotspot.
+3. One correction about the summary file
+I checked the PLINK documentation, and there's an important distinction:
+
+--epi1 0.0001 controls which pairs appear in the main .epi.qt file.
+--epi2 controls what PLINK counts as significant in N_SIG. Its default is 0.01.
+
+So the 33 interactions for 2L_99417_SNP are interactions with p-values at or below 0.01, not necessarily at or below 0.0001. 
+4. What I would check next
+Let's quantify how many pairs passed the stricter reporting threshold and inspect the summary:
+# Number of reported SNP pairs (excluding header)
+($(wc -l < ../data/epistasis_pilot.epi.qt) - 1)
+
+# Number of SNPs represented in the summary
+($(wc -l < ../data/epistasis_pilot.epi.qt.summary) - 1)
+
+One other observation: 484,816 valid tests is slightly fewer than the 499,500 possible pairs among 1,000 SNPs. Some pairs are excluded because PLINK cannot perform a valid regression for them, for example because of insufficient genotype variation or multicollinearity.
+My recommendation: before scaling up, let's look at the number of reported pairs and the summary. The pilot demonstrates that the command works, but it does not yet establish that the full scan will produce interpretable biological signals. In particular, we will need to account for the enormous number of pairwise tests and consider population structure among the DGRP lines.
+
+You:
+no, let's do the full analysis then worry about digesting the outputs
+
+ChatGPT:
+Agreed. The pilot has confirmed that PLINK can run the quantitative epistasis test with your data, so let's move on to the full set of 36,476 SNPs.
+That means approximately 665.2 million unique SNP pairs. I'll keep the next step focused on running the scan rather than interpreting the pilot results.
+The full scan contains:
+[
+\binom{36,476}{2} = 665,231,050
+]
+possible unique SNP pairs.
+I suggest splitting it into 10 sequential jobs using PLINK's --parallel option. This makes the scan easier to manage and avoids launching 10 processes simultaneously on your machine. PLINK explicitly supports distributed epistasis scans. 
+1. Run the full scan
+From your code directory, run:
+for i in $(seq 1 10)
+do
+  echo "Running epistasis chunk $i of 10"
+
+  time plink \
+    --bfile ../data/dgrp2_lifespan_pruned \
+    --allow-extra-chr \
+    --allow-no-sex \
+    --epistasis \
+    --epi1 0.0001 \
+    --parallel "$i" 10 \
+    --threads 15 \
+    --out ../data/epistasis_full
+done
+
+This will generate 10 sets of output files, with suffixes .1 through .10.
+Each job processes a portion of the pairwise comparisons. The genotype data and phenotype remain the same across jobs.
+2. Combine the individual results
+Once all 10 jobs have completed, combine the main results:
+head -n 1 ../data/epistasis_full.epi.qt.1 \
+  > ../data/epistasis_full.epi.qt
+
+for i in $(seq 1 10)
+do
+  tail -n +2 "../data/epistasis_full.epi.qt.$i" \
+    >> ../data/epistasis_full.epi.qt
+done
+
+The summary files need a special PLINK merge command rather than ordinary concatenation:
+plink \
+  --epistasis-summary-merge ../data/epistasis_full.epi.qt 10 \
+  --out ../data/epistasis_full_merged
+
+This produces the merged per-SNP summary. 
+3. Expected final files
+
+  
+    
+    **epistasis_full.epi.qt**
+  
+  Main results: individual SNP-pair interactions passing the reporting threshold.
+  
+  
+    
+    **epistasis_full_merged.epi.qt.summary**
+  
+  Merged per-SNP interaction summary.
+One important detail: the main results file will contain pairs passing --epi1 0.0001, not all 665 million tests. That's intentional.
+Go ahead and run the loop. Send me the output when it finishes, particularly the runtime and number of valid tests reported by each chunk.
+
+You:
+I can't see the tenth file: ~/P00_Final_Project/BIOM5350_final_project/code$ ls ../data
+2026-12-04-111925.term          dgrp2_lifespan_pruned.fam          dgrp2_lifespan_snps.bed    epistasis_full.epi.qt.9          prune_2L.log
+dgrp2.vcf.gz                    dgrp2_lifespan_pruned.log          dgrp2_lifespan_snps.bim    epistasis_full.epi.qt.summary.1  prune_2L.nosex
+dgrp2_lifespan.bed              dgrp2_lifespan_pruned.nosex        dgrp2_lifespan_snps.fam    epistasis_full.epi.qt.summary.2  prune_2L.prune.in
+dgrp2_lifespan.bim              dgrp2_lifespan_pruned.snplist      dgrp2_lifespan_snps.log    epistasis_full.epi.qt.summary.3  prune_2L.prune.out
+dgrp2_lifespan.fam              dgrp2_lifespan_qc.frq              dgrp2_lifespan_snps.nosex  epistasis_full.epi.qt.summary.4  prune_2R.log
+dgrp2_lifespan.log              dgrp2_lifespan_qc.het              dgrp2_raw.bed              epistasis_full.epi.qt.summary.5  prune_2R.nosex
+dgrp2_lifespan.nosex            dgrp2_lifespan_qc.imiss            dgrp2_raw.bim              epistasis_full.epi.qt.summary.6  prune_2R.prune.in
+dgrp2_lifespan_autosomes.bed    dgrp2_lifespan_qc.lmiss            dgrp2_raw.fam              epistasis_full.epi.qt.summary.7  prune_2R.prune.out
+dgrp2_lifespan_autosomes.bim    dgrp2_lifespan_qc.log              dgrp2_raw.log              epistasis_full.epi.qt.summary.8  prune_3L.log
+dgrp2_lifespan_autosomes.fam    dgrp2_lifespan_qc.nosex            dgrp2_raw.nosex            epistasis_full.epi.qt.summary.9  prune_3L.nosex
+dgrp2_lifespan_autosomes.log    dgrp2_lifespan_qc05.bed            epistasis_full.epi.qt.1    epistasis_full.log               prune_3L.prune.in
+dgrp2_lifespan_autosomes.nosex  dgrp2_lifespan_qc05.bim            epistasis_full.epi.qt.10   epistasis_full.nosex             prune_3L.prune.out
+dgrp2_lifespan_pheno.bed        dgrp2_lifespan_qc05.fam            epistasis_full.epi.qt.2    epistasis_pilot.epi.qt           prune_3R.log
+dgrp2_lifespan_pheno.bim        dgrp2_lifespan_qc05.log            epistasis_full.epi.qt.3    epistasis_pilot.epi.qt.summary   prune_3R.nosex
+dgrp2_lifespan_pheno.fam        dgrp2_lifespan_qc05.nosex          epistasis_full.epi.qt.4    epistasis_pilot.log              prune_3R.prune.in
+dgrp2_lifespan_pheno.log        dgrp2_lifespan_qc05_missing.imiss  epistasis_full.epi.qt.5    epistasis_pilot.nosex            prune_3R.prune.out
+dgrp2_lifespan_pheno.nosex      dgrp2_lifespan_qc05_missing.lmiss  epistasis_full.epi.qt.6    epistasis_pilot.snplist          supplementary_files_nunez_2024
+dgrp2_lifespan_pruned.bed       dgrp2_lifespan_qc05_missing.log    epistasis_full.epi.qt.7    lifespan_samples.keep
+dgrp2_lifespan_pruned.bim       dgrp2_lifespan_qc05_missing.nosex  epistasis_full.epi.qt.8    lifespan_standard_female.txt
+~/P00_Final_Project/BIOM5350_final_project/code$ head -n 1 ../data/epistasis_full.epi.qt.1 \
+
+../data/epistasis_full.epi.qt
+
+for i in $(seq 1 10)
+do
+  tail -n +2 "../data/epistasis_full.epi.qt.$i" 
+    >> ../data/epistasis_full.epi.qt
+done
+plink 
+  --epistasis-summary-merge ../data/epistasis_full.epi.qt 10 
+  --out ../data/epistasis_full_merged
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_full_merged.log.
+Options in effect:
+  --epistasis-summary-merge ../data/epistasis_full.epi.qt 10
+  --out ../data/epistasis_full_merged
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+Error: Failed to open ../data/epistasis_full.epi.qt.summary.10.
+
+ChatGPT:
+The tenth main results file does exist: epistasis_full.epi.qt.10. The problem is specifically that PLINK cannot find the corresponding summary file, epistasis_full.epi.qt.summary.10.
+Your ls output shows summary files .1 through .9, but not .10. So the merge command is failing because one of the ten jobs did not produce its summary output. We should diagnose that before trying to merge again.
+1. Check whether the tenth job completed fully
+Please run these commands:
+tail -n 40 ../data/epistasis_full.log
+
+ls -lh ../data/epistasis_full.epi.qt.10 \
+       ../data/epistasis_full.epi.qt.summary.9
+
+wc -l ../data/epistasis_full.epi.qt.10
+
+PLINK normally produces both a main results file and a per-SNP summary for each parallel job. The summary merge requires all ten summary files. 
+2. Don't rerun the merge yet
+The main results files .1 through .10 are present, so we should preserve them. I want to establish whether job 10 completed but failed to write its summary, or whether it was interrupted.
+Send me those outputs and we'll fix just the missing piece rather than rerunning the entire analysis.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ tail -n 40 ../data/epistasis_full.log
+~/P00_Final_Project/BIOM5350_final_project/code$ ls -lh ../data/epistasis_full.epi.qt.10 
+       ../data/epistasis_full.epi.qt.summary.9
+-rw-r--r-- 1 user user    0 Dec  8 15:56 ../data/epistasis_full.epi.qt.10
+-rw-r--r-- 1 user user 1.4M Dec  8 15:53 ../data/epistasis_full.epi.qt.summary.9
+~/P00_Final_Project/BIOM5350_final_project/code$ wc -l ../data/epistasis_full.epi.qt.10
+0 ../data/epistasis_full.epi.qt.10
+
+ChatGPT:
+Ah, that tells us something important: job 10 did not complete successfully. Its main results file is zero bytes, and there is no corresponding summary file.
+The empty file was probably created when PLINK opened the output, but the computation did not finish. The empty epistasis_full.log is also consistent with the parallel jobs writing their logs under numbered names rather than the common prefix.
+1. Check the numbered logs
+Run:
+ls -lh ../data/epistasis_full*.log
+
+Then inspect the tenth job's log, if present:
+cat ../data/epistasis_full.log.10
+
+Also check the tenth summary output directly:
+ls -lh ../data/epistasis_full.epi.qt.summary.*
+
+2. Don't merge yet
+There is no point merging an incomplete scan. PLINK requires all ten summary files for --epistasis-summary-merge. 
+Once we identify why job 10 failed, we can rerun just that partition rather than repeating the other nine.
+One thing I want to check: did the loop finish normally, or did you interrupt it after it appeared to hang? That will help distinguish an interrupted job from a PLINK error.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ ls -lh ../data/epistasis_full*.log
+-rw-r--r-- 1 user user   0 Dec  8 15:56 ../data/epistasis_full.log
+-rw-r--r-- 1 user user 521 Dec  8 15:58 ../data/epistasis_full_merged.log
+~/P00_Final_Project/BIOM5350_final_project/code$ cat ../data/epistasis_full.log.10
+cat: ../data/epistasis_full.log.10: No such file or directory
+~/P00_Final_Project/BIOM5350_final_project/code$ ls -lh ../data/epistasis_full.epi.qt.summary.*
+-rw-r--r-- 1 user user 3.0M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.1
+-rw-r--r-- 1 user user 2.9M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.2
+-rw-r--r-- 1 user user 2.7M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.3
+-rw-r--r-- 1 user user 2.6M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.4
+-rw-r--r-- 1 user user 2.4M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.5
+-rw-r--r-- 1 user user 2.2M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.6
+-rw-r--r-- 1 user user 1.9M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.7
+-rw-r--r-- 1 user user 1.7M Dec  8 15:51 ../data/epistasis_full.epi.qt.summary.8
+-rw-r--r-- 1 user user 1.4M Dec  8 15:53 ../data/epistasis_full.epi.qt.summary.9
+
+ChatGPT:
+There are two possibilities: the tenth partition had no pairs passing the 0.0001 reporting threshold, or it did not finish properly. The missing summary file means we shouldn't assume it completed successfully.
+Let's rerun only partition 10, capturing its output so we can see exactly what happens.
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --epistasis \
+  --epi1 0.0001 \
+  --parallel 10 10 \
+  --threads 15 \
+  --out ../data/epistasis_full
+
+This will overwrite the empty tenth output, without rerunning partitions 1 through 9. PLINK's parallel option is designed to allow individual partitions to be run independently. 
+When it finishes, check:
+ls -lh ../data/epistasis_full.epi.qt.10 \
+       ../data/epistasis_full.epi.qt.summary.10
+
+And send me the terminal output from the rerun. Don't run the merge command again yet. We first need to confirm that partition 10 has generated its summary file.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ time plink 
+  --bfile ../data/dgrp2_lifespan_pruned 
+  --allow-extra-chr 
+  --allow-no-sex 
+  --epistasis 
+  --epi1 0.0001 
+  --parallel 10 10 
+  --threads 15 
+  --out ../data/epistasis_full
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_full.log.
+Options in effect:
+  --allow-extra-chr
+  --allow-no-sex
+  --bfile ../data/dgrp2_lifespan_pruned
+  --epi1 0.0001
+  --epistasis
+  --out ../data/epistasis_full
+  --parallel 10 10
+  --threads 15
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+36476 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/epistasis_full.nosex .
+193 phenotype values loaded from .fam.
+Using up to 15 threads (change this with --threads).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.964206.
+36476 variants and 193 people pass filters and QC.
+Phenotype data is quantitative.
+QT --epistasis to ../data/epistasis_full.epi.qt.10 ... 0% [processing]Killed                     plink --bfile ../data/dgrp2_lifespan_pruned --allow-extra-chr --allow-no-sex --epistasis --epi1 0.0001 --parallel 10 10 --threads 15 --out ../data/epistasis_full
+real    0m23.206s
+user    0m0.685s
+sys     0m9.574s
+
+ChatGPT:
+Now we know what happened: the operating system killed PLINK while it was processing partition 10. This is not a case of there being no significant interactions. The process was terminated before it could finish, which explains the zero-byte .epi.qt.10 and missing summary file.
+The most likely explanation is a memory or resource limit. The Killed message, especially alongside the very short runtime and high system time, is consistent with that, although we should verify it rather than assume.
+1. Check the available memory and any system limits
+Run these three commands:
+free -h
+
+cat /sys/fs/cgroup/memory.max 2>/dev/null
+
+dmesg -T 2>/dev/null | grep -i -E 'killed process|out of memory' | tail
+
+The second command is particularly useful: PLINK detected 64 GB of RAM and reserved approximately 32 GB, but your environment might impose a lower memory limit.
+2. What we'll try next
+PLINK has a --memory option that lets us control its workspace allocation. Its documentation specifically recommends adjusting this when the default allocation is unsuitable. 
+If this is a memory issue, my first attempt would be to rerun partition 10 with a smaller allocation and fewer threads:
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --epistasis \
+  --epi1 0.0001 \
+  --parallel 10 10 \
+  --memory 8000 \
+  --threads 2 \
+  --out ../data/epistasis_full
+
+But let's check the memory information first. I don't want to keep launching jobs that the operating system immediately kills.
+The other nine partitions are intact. We should be able to preserve them and recover the tenth without repeating the entire scan.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:            62Gi        56Gi       3.8Gi       400Mi       3.6Gi       6.4Gi
+Swap:             0B          0B          0B
+~/P00_Final_Project/BIOM5350_final_project/code$ cat /sys/fs/cgroup/memory.max 2>/dev/null
+~/P00_Final_Project/BIOM5350_final_project/code$ dmesg -T 2>/dev/null | grep -i -E 'killed process|out of memory' | tail
+
+ChatGPT:
+Your machine is under substantial memory pressure:
+
+Total RAM: 62 GiB
+Currently used: 56 GiB
+Available: 6.4 GiB
+Swap: none
+
+That makes memory exhaustion a plausible explanation for PLINK being killed. We can't confirm it from dmesg, since it returned no accessible output.
+1. Find what's using the memory
+Run:
+ps -eo pid,ppid,%mem,rss,cmd --sort=-rss | head -15
+
+This will show the 15 processes using the most resident memory. In particular, I want to see whether the memory is being consumed by your own analyses or by other processes on the machine.
+2. Check memory again
+free -h
+
+I would not rerun partition 10 yet. Even reducing PLINK to two threads won't necessarily solve a memory allocation problem.
+3. Our recovery plan
+If memory becomes available, we'll retry partition 10 with a smaller PLINK workspace allocation:
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --epistasis \
+  --epi1 0.0001 \
+  --parallel 10 10 \
+  --memory 3000 \
+  --threads 2 \
+  --out ../data/epistasis_full
+
+--memory 3000 limits PLINK's initial workspace allocation to approximately 3 GB. It doesn't guarantee that total process memory will remain below 3 GB, but it gives us a more conservative starting point. 
+The first nine partitions are still intact. We don't need to repeat them.
+Send me the process list first. I suspect we can resolve this without changing the analysis itself.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ time plink 
+  --bfile ../data/dgrp2_lifespan_pruned 
+  --allow-extra-chr 
+  --allow-no-sex 
+  --epistasis 
+  --epi1 0.0001 
+  --parallel 10 10 
+  --memory 3000 
+  --threads 2 
+  --out ../data/epistasis_full
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_full.log.
+Options in effect:
+  --allow-extra-chr
+  --allow-no-sex
+  --bfile ../data/dgrp2_lifespan_pruned
+  --epi1 0.0001
+  --epistasis
+  --memory 3000
+  --out ../data/epistasis_full
+  --parallel 10 10
+  --threads 2
+64293 MB RAM detected; reserving 3000 MB for main workspace.
+36476 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/epistasis_full.nosex .
+193 phenotype values loaded from .fam.
+Using up to 2 threads (change this with --threads).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.964206.
+36476 variants and 193 people pass filters and QC.
+Phenotype data is quantitative.
+QT --epistasis to ../data/epistasis_full.epi.qt.10 ... done.
+63245922 valid tests performed, summary written to
+../data/epistasis_full.epi.qt.summary.10 .
+real    0m10.432s
+user    0m18.173s
+sys     0m0.777s
+~/P00_Final_Project/BIOM5350_final_project/code$ ls ../data
+2026-12-04-111925.term          dgrp2_lifespan_pruned.log          dgrp2_lifespan_snps.fam          epistasis_full.epi.qt.summary.10  prune_2L.nosex
+dgrp2.vcf.gz                    dgrp2_lifespan_pruned.nosex        dgrp2_lifespan_snps.log          epistasis_full.epi.qt.summary.2   prune_2L.prune.in
+dgrp2_lifespan.bed              dgrp2_lifespan_pruned.snplist      dgrp2_lifespan_snps.nosex        epistasis_full.epi.qt.summary.3   prune_2L.prune.out
+dgrp2_lifespan.bim              dgrp2_lifespan_qc.frq              dgrp2_raw.bed                    epistasis_full.epi.qt.summary.4   prune_2R.log
+dgrp2_lifespan.fam              dgrp2_lifespan_qc.het              dgrp2_raw.bim                    epistasis_full.epi.qt.summary.5   prune_2R.nosex
+dgrp2_lifespan.log              dgrp2_lifespan_qc.imiss            dgrp2_raw.fam                    epistasis_full.epi.qt.summary.6   prune_2R.prune.in
+dgrp2_lifespan.nosex            dgrp2_lifespan_qc.lmiss            dgrp2_raw.log                    epistasis_full.epi.qt.summary.7   prune_2R.prune.out
+dgrp2_lifespan_autosomes.bed    dgrp2_lifespan_qc.log              dgrp2_raw.nosex                  epistasis_full.epi.qt.summary.8   prune_3L.log
+dgrp2_lifespan_autosomes.bim    dgrp2_lifespan_qc.nosex            epistasis_full.epi.qt            epistasis_full.epi.qt.summary.9   prune_3L.nosex
+dgrp2_lifespan_autosomes.fam    dgrp2_lifespan_qc05.bed            epistasis_full.epi.qt.1          epistasis_full.log                prune_3L.prune.in
+dgrp2_lifespan_autosomes.log    dgrp2_lifespan_qc05.bim            epistasis_full.epi.qt.10         epistasis_full.nosex              prune_3L.prune.out
+dgrp2_lifespan_autosomes.nosex  dgrp2_lifespan_qc05.fam            epistasis_full.epi.qt.2          epistasis_full_merged.log         prune_3R.log
+dgrp2_lifespan_pheno.bed        dgrp2_lifespan_qc05.log            epistasis_full.epi.qt.3          epistasis_pilot.epi.qt            prune_3R.nosex
+dgrp2_lifespan_pheno.bim        dgrp2_lifespan_qc05.nosex          epistasis_full.epi.qt.4          epistasis_pilot.epi.qt.summary    prune_3R.prune.in
+dgrp2_lifespan_pheno.fam        dgrp2_lifespan_qc05_missing.imiss  epistasis_full.epi.qt.5          epistasis_pilot.log               prune_3R.prune.out
+dgrp2_lifespan_pheno.log        dgrp2_lifespan_qc05_missing.lmiss  epistasis_full.epi.qt.6          epistasis_pilot.nosex             supplementary_files_nunez_2024
+dgrp2_lifespan_pheno.nosex      dgrp2_lifespan_qc05_missing.log    epistasis_full.epi.qt.7          epistasis_pilot.snplist
+dgrp2_lifespan_pruned.bed       dgrp2_lifespan_qc05_missing.nosex  epistasis_full.epi.qt.8          lifespan_samples.keep
+dgrp2_lifespan_pruned.bim       dgrp2_lifespan_snps.bed            epistasis_full.epi.qt.9          lifespan_standard_female.txt
+dgrp2_lifespan_pruned.fam       dgrp2_lifespan_snps.bim            epistasis_full.epi.qt.summary.1  prune_2L.log
+~/P00_Final_Project/BIOM5350_final_project/code$ 
+concatonate files
+head -n 1 ../data/epistasis_full.epi.qt.1 \
+
+../data/epistasis_full.epi.qt
+
+for i in $(seq 1 10)
+do
+  tail -n +2 "../data/epistasis_full.epi.qt.$i" 
+    >> ../data/epistasis_full.epi.qt
+done
+plink 
+  --epistasis-summary-merge ../data/epistasis_full.epi.qt 10 
+  --out ../data/epistasis_full_merged
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_full_merged.log.
+Options in effect:
+  --epistasis-summary-merge ../data/epistasis_full.epi.qt 10
+  --out ../data/epistasis_full_merged
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+--epistasis-summary-merge: Merged summary written to
+../data/epistasis_full_merged.epi.qt.summary .
+
+ChatGPT:
+Excellent! The full epistasis scan has now completed, and both sets of results have been combined successfully.
+The key confirmation is:
+63245922 valid tests performed, summary written to
+../data/epistasis_full.epi.qt.summary.10 .
+
+Partition 10 completed in about 10 seconds with the reduced memory allocation. The other nine partitions were already complete.
+PLINK also successfully reported:
+--epistasis-summary-merge: Merged summary written to
+../data/epistasis_full_merged.epi.qt.summary
+
+So we now have two principal outputs:
+
+
+
+File
+Contents
+
+
+
+epistasis_full.epi.qt
+Combined individual SNP-pair results
+
+
+epistasis_full_merged.epi.qt.summary
+Combined per-SNP summary
+
+
+Final integrity check
+Before moving on, let's verify that all ten partitions have nonempty outputs and that the combined files exist.
+ls -lh ../data/epistasis_full.epi.qt.*
+
+And:
+wc -l \
+  ../data/epistasis_full.epi.qt \
+  ../data/epistasis_full_merged.epi.qt.summary
+
+Remember that the individual-pair results file contains only interactions passing the --epi1 0.0001 reporting threshold, not every tested pair.
+One methodological note for documenting this: the scan considered 665,231,050 possible unique SNP pairs across 36,476 markers. The number of valid tests can be lower because PLINK excludes pairs for which it cannot calculate a valid interaction statistic.
+We've now got the full analysis outputs. No need to rerun the scan.
+
+You:
+great, now how do we turn these output files into a human readable figure.  I want something like a manhattan plot showing the most significant SNPs.  how is best to do that given the significance of a SNP is related to another SNP?
+
+ChatGPT:
+This is an interesting plotting problem because epistasis does not produce a p-value for an individual SNP. It produces a p-value for a pair of SNPs. The biological result is the interaction between two loci, rather than the independent association of either locus with lifespan.
+I would actually make two complementary figures: one that preserves the pairwise nature of the results, and another that gives you something resembling a conventional Manhattan plot.
+1. My first choice: a pairwise interaction map
+ILLUSTRATIVE LAYOUT
+
+🖼️
+Generated image
+genome wide association epistasis pairwise interaction matrix heatmap chromosome by chromosome genomic coordinates colored significant SNP interactions scientific figureImagine a plot where:
+
+X-axis: genomic position of SNP 1, with the four chromosome arms concatenated.
+Y-axis: genomic position of SNP 2, also concatenated.
+Colour: strength of the interaction, represented by (-\log_{10}(P)).
+Each point: one tested SNP pair that passed the reporting threshold.
+
+This is effectively a two-dimensional Manhattan plot.
+It has an important advantage: it preserves the relationship between the two interacting loci. You can see whether significant interactions are concentrated:
+
+Within the same chromosome arm.
+Between different chromosome arms.
+Across particular genomic regions.
+In clusters involving a shared locus.
+
+Because SNP pairs are unordered, the plot could be mirrored across the diagonal to make the symmetry clear.
+2. A more conventional interaction Manhattan plot
+
+🖼️
+Generated image
+GWAS Manhattan plot scientific genomics colored chromosome scatter plot significance thresholdWe could also construct something that looks much more like a standard Manhattan plot:
+
+X-axis: genomic position of a SNP.
+Y-axis: the strongest interaction p-value involving that SNP.
+Each point: one SNP.
+Colour: chromosome arm.
+
+Mathematically, for each SNP (i), we calculate:
+[
+P_{i,\min} = \min_{j \ne i} P_{ij}
+]
+And plot:
+[
+-\log_{10}(P_{i,\min})
+]
+This answers a slightly different question:
+Which SNPs participate in the strongest interactions associated with lifespan?
+For example, a SNP might have a very strong interaction with a locus on another chromosome arm, even if it has no detectable marginal association with lifespan.
+There are two caveats:
+
+The minimum p-value is selected from many tests, so it is not a conventional SNP association p-value.
+SNPs with different numbers of valid interaction tests have different opportunities to produce a low minimum p-value.
+
+I would label this a strongest interaction per SNP plot, rather than a conventional Manhattan plot.
+3. What I would do with your current results
+I'd make a small figure with two panels:
+
+  
+    **Panel A: Pairwise interaction map**<span class="ce-badge ce-badge-success">Primary result</span>
+Shows the genomic locations of both interacting SNPs and the strength of their interaction.
+
+  
+  
+  
+    **Panel B: Strongest interaction per SNP**<span class="ce-badge ce-badge-info">Supporting result</span>
+Manhattan-style display identifying genomic regions containing SNPs involved in the strongest interactions.
+
+  
+One important limitation of the current output
+Your main results file was generated with:
+--epi1 0.0001
+
+That means PLINK only wrote SNP pairs with (P \leq 0.0001) to the .epi.qt files.
+We therefore have the significant-looking tail of the distribution, not the complete distribution of p-values. We can plot the reported interactions, but we cannot construct a conventional Manhattan plot with all tested SNP pairs as background points from these files.
+Also, with 665,231,050 possible tests, a simple Bonferroni threshold would be approximately:
+[
+P = \frac{0.05}{665,231,050}
+  \approx 7.5 \times 10^{-11}
+]
+So our current reporting threshold is not a genome-wide significance threshold. We'll want to show that distinction in the figures.
+4. Let's start by inspecting the complete output
+Before writing the R code, I'd like to see how many interactions were retained and what the merged summary looks like.
+Run:
+wc -l ../data/epistasis_full.epi.qt
+
+head ../data/epistasis_full.epi.qt
+
+head ../data/epistasis_full_merged.epi.qt.summary
+
+My preference is to start with the two-dimensional interaction map. It is the most faithful representation of what you actually tested, and I think it could be a particularly interesting figure for a Drosophila epistasis analysis. We can then build the Manhattan-style summary from the same results.
+
+You:
+Okay, I don't think the two dimensional interaction map would be human readable and it would produce a really large file with >30,000 SNPs shown.  lets do the GWAS type plot showing the strongest interaction per SNP accross teh genome.  but before we do that let's load both of the outputs into R and look at them.  I think it will be better to show the interactions as a table and then show the strongest interactions as a Manhattan plot
+
+ChatGPT:
+I agree. A two-dimensional plot would be difficult to interpret with this many markers. A table of individual interactions, alongside a Manhattan-style plot showing the strongest interaction involving each SNP, is a much clearer way to present the results.
+I'd keep the two outputs conceptually separate:
+
+Interaction table: identifies the actual SNP pairs, their interaction coefficients and p-values.
+Manhattan plot: identifies genomic regions containing SNPs that participate in the strongest reported interactions.
+
+Let's load both into R first and inspect their structure before deciding how to summarise them.
+1. Load the two output files
+Using readr and dplyr:
+library(tidyverse)
+
+# Individual SNP-pair interaction results
+interactions <- read_table(
+  "../data/epistasis_full.epi.qt",
+  col_types = cols(
+    CHR1 = col_character(),
+    SNP1 = col_character(),
+    CHR2 = col_character(),
+    SNP2 = col_character()
+  ),
+  show_col_types = FALSE
+)
+
+# Per-SNP summary
+snp_summary <- read_table(
+  "../data/epistasis_full_merged.epi.qt.summary",
+  col_types = cols(
+    CHR = col_character(),
+    SNP = col_character(),
+    BEST_CHR = col_character(),
+    BEST_SNP = col_character()
+  ),
+  show_col_types = FALSE
+)
+
+I've explicitly specified chromosome and SNP identifiers as character variables so R doesn't try to interpret chromosome arms such as 2L and 3R as something else.
+2. Inspect the interaction table
+glimpse(interactions)
+
+dim(interactions)
+
+head(interactions)
+
+Then look at the strongest interactions:
+interactions %>%
+  arrange(P) %>%
+  slice_head(n = 20)
+
+And get a basic overview:
+summary(interactions$P)
+
+summary(interactions$BETA_INT)
+
+n_distinct(interactions$SNP1)
+n_distinct(interactions$SNP2)
+
+The interaction table should have these columns:
+
+
+
+Column
+Description
+
+
+
+CHR1, SNP1
+First SNP
+
+
+CHR2, SNP2
+Second SNP
+
+
+BETA_INT
+Interaction coefficient
+
+
+STAT
+Test statistic
+
+
+P
+Interaction p-value
+
+
+Each row is one tested SNP pair that passed the reporting threshold.
+3. Inspect the per-SNP summary
+glimpse(snp_summary)
+
+dim(snp_summary)
+
+head(snp_summary)
+
+Look at the SNPs with the largest number of reported interactions:
+snp_summary %>%
+  arrange(desc(N_SIG)) %>%
+  slice_head(n = 20)
+
+And those with the strongest interaction test statistics:
+snp_summary %>%
+  arrange(desc(BEST_CHISQ)) %>%
+  slice_head(n = 20)
+
+The summary contains information about how frequently each SNP appears in interactions passing PLINK's summary significance threshold, and its strongest interaction.
+4. How we'll use these files
+There is one important distinction for the eventual Manhattan plot.
+For each SNP, we'll identify its lowest interaction p-value:
+[
+P_{i,\min} = \min_j(P_{ij})
+]
+We'll then plot:
+[
+-\log_{10}(P_{i,\min})
+]
+against that SNP's genomic position.
+Because the main interaction file only contains pairs with (P \leq 0.0001), this will represent the strongest reported interaction for each SNP, not necessarily its strongest interaction across all tests.
+We'll also need to account for the fact that SNPs can appear in multiple interactions. The interaction table will preserve those individual relationships, while the Manhattan plot will reduce them to one value per SNP.
+
+Run the loading and inspection code and send me the output of glimpse(interactions), glimpse(snp_summary), and the top 20 interactions. Then we can build the interaction table and Manhattan plot using the actual structure of your results.
+
+You:
+looking at the interaction table it looks like there are 5 interactions that beat even the bonfornoni threshold of 7.5 e -11  which i'm excited about.  glimpse(interactions)
+dim(interactions)
+head(interactions)
+interactions %>%
+  arrange(P) %>%
+  slice_head(n = 20)
+summary(interactions$P)
+summary(interactions$BETA_INT)
+n_distinct(interactions$SNP1)
+n_distinct(interactions$SNP2)
+glimpse(snp_summary)
+dim(snp_summary)
+head(snp_summary)
+snp_summary %>%
+  arrange(desc(N_SIG)) %>%
+  slice_head(n = 20)
+snp_summary %>%
+  arrange(desc(BEST_CHISQ)) %>%
+  slice_head(n = 20)
+Rows: 119,673
+Columns: 8
+$ CHR1      "2L", "2L", "2L", "2L", "2L", "2L", "2L", "2L", "2L", "2L", "…
+$ SNP1      "2L_47287_SNP", "2L_47287_SNP", "2L_47287_SNP", "2L_47287_SNP…
+$ CHR2      "2L", "3L", "3L", "3R", "3R", "3R", "3R", "3R", "2L", "2L", "…
+$ SNP2      "2L_8670303_SNP", "3L_7595107_SNP", "3L_19130269_SNP", "3R_23…
+$ BETA_INT  -5.34444, 3.07275, -3.36430, 4.96306, 5.75385, -3.64780, -3.0…
+$ STAT      15.5274, 17.9773, 15.7720, 16.7200, 18.2601, 15.4270, 17.9235…
+$ P         8.135e-05, 2.237e-05, 7.148e-05, 4.334e-05, 1.928e-05, 8.579e…
+$ X8        NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, N…
+[1] 119673      8
+A tibble: 6 × 8
+  CHR1  SNP1         CHR2  SNP2            BETA_INT  STAT         P X8
+                                 
+1 2L    2L_47287_SNP 2L    2L_8670303_SNP     -5.34  15.5 0.0000814 NA
+2 2L    2L_47287_SNP 3L    3L_7595107_SNP      3.07  18.0 0.0000224 NA
+3 2L    2L_47287_SNP 3L    3L_19130269_SNP    -3.36  15.8 0.0000715 NA
+4 2L    2L_47287_SNP 3R    3R_2367304_SNP      4.96  16.7 0.0000433 NA
+5 2L    2L_47287_SNP 3R    3R_7174687_SNP      5.75  18.3 0.0000193 NA
+6 2L    2L_47287_SNP 3R    3R_12590079_SNP    -3.65  15.4 0.0000858 NA   
+A tibble: 20 × 8
+   CHR1  SNP1            CHR2  SNP2            BETA_INT  STAT        P X8
+                                    
+ 1 2L    2L_8838929_SNP  2R    2R_17951677_SNP     8.94  45.4 1.60e-11 NA
+ 2 2L    2L_8838929_SNP  3L    3L_9559963_SNP     -9.61  45.2 1.83e-11 NA
+ 3 2L    2L_8227202_SNP  2L    2L_8838929_SNP      9.06  44.9 2.07e-11 NA
+ 4 2L    2L_8838929_SNP  2R    2R_11464550_SNP     8.71  43.4 4.53e-11 NA
+ 5 2L    2L_8838929_SNP  3L    3L_9115079_SNP      9.02  43.1 5.15e-11 NA
+ 6 2L    2L_8838929_SNP  2R    2R_14324251_SNP     8.67  41.8 1.00e-10 NA
+ 7 2L    2L_3567609_SNP  2L    2L_8838929_SNP      8.98  41.7 1.08e-10 NA
+ 8 2L    2L_8838929_SNP  2R    2R_7832835_SNP      8.60  41.3 1.31e-10 NA
+ 9 2L    2L_8838929_SNP  2L    2L_20460702_SNP     8.71  40.1 2.47e-10 NA
+10 2L    2L_8838929_SNP  3L    3L_10137385_SNP    -9.00  39.9 2.66e-10 NA
+11 2L    2L_12953184_SNP 3R    3R_5184332_SNP     -6.96  38.9 4.56e-10 NA
+12 2L    2L_5128323_SNP  2L    2L_13575260_SNP    -6.19  38.5 5.64e-10 NA
+13 2L    2L_8838929_SNP  2R    2R_17156739_SNP    -8.90  38.4 5.80e-10 NA
+14 2L    2L_8838929_SNP  2L    2L_10091345_SNP     8.54  38.0 7.16e-10 NA
+15 3L    3L_19130269_SNP 3L    3L_20288087_SNP    -6.57  38.0 7.16e-10 NA
+16 2L    2L_8838929_SNP  2R    2R_6057606_SNP     -8.36  37.7 8.21e-10 NA
+17 2L    2L_8838929_SNP  2R    2R_18840439_SNP    -8.30  37.7 8.32e-10 NA
+18 2L    2L_8838929_SNP  3R    3R_21822546_SNP     8.43  37.3 1.00e- 9 NA
+19 2L    2L_8838929_SNP  3L    3L_7307372_SNP     -8.47  37.3 1.01e- 9 NA
+20 2L    2L_8838929_SNP  2R    2R_12627698_SNP     8.41  37.3 1.01e- 9 NA
+     Min.   1st Qu.    Median      Mean   3rd Qu.      Max.
+1.600e-11 2.089e-05 4.606e-05 4.723e-05 7.297e-05 1.000e-04
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.
+-12.189  -6.380  -4.164  -2.375   3.411  11.001
+[1] 22091
+[1] 21979
+Rows: 36,476
+Columns: 9
+$ CHR         "2L", "2L", "2L", "2L", "2L", "2L", "2L", "2L", "2L", "2L",…
+$ SNP         "2L_47287_SNP", "2L_74167_SNP", "2L_91117_SNP", "2L_99417_S…
+$ N_SIG       465, 4, 282, 1513, 742, 203, 106, 8, 425, 846, 139, 223, 55…
+$ N_TOT       36436, 33114, 36242, 33764, 36198, 34633, 32681, 32923, 364…
+$ PROP        0.0127600, 0.0001208, 0.0077810, 0.0448100, 0.0205000, 0.00…
+$ BEST_CHISQ  18.260, 8.665, 19.380, 18.470, 22.740, 14.490, 10.280, 9.52…
+$ BEST_CHR    "3R", "2L", "2L", "3R", "3R", "3R", "2L", "2R", "3L", "2R",…
+$ BEST_SNP    "3R_7174687_SNP", "2L_16389926_SNP", "2L_8838929_SNP", "3R_…
+$ X9          NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
+[1] 36476     9
+A tibble: 6 × 9
+  CHR   SNP           N_SIG N_TOT     PROP BEST_CHISQ BEST_CHR BEST_SNP    X9
+                                   
+1 2L    2L_47287_SNP    465 36436 0.0128        18.3  3R       3R_7174687… NA
+2 2L    2L_74167_SNP      4 33114 0.000121       8.66 2L       2L_1638992… NA
+3 2L    2L_91117_SNP    282 36242 0.00778       19.4  2L       2L_8838929… NA
+4 2L    2L_99417_SNP   1513 33764 0.0448        18.5  3R       3R_2438485… NA
+5 2L    2L_110539_SNP   742 36198 0.0205        22.7  3R       3R_1136338… NA
+6 2L    2L_112601_SNP   203 34633 0.00586       14.5  3R       3R_2372174… NA   
+A tibble: 20 × 9
+   CHR   SNP             N_SIG N_TOT  PROP BEST_CHISQ BEST_CHR BEST_SNP    X9
+                                   
+ 1 2L    2L_8838929_SNP   6462 32017 0.202       45.4 2R       2R_1795167… NA
+ 2 3R    3R_9658084_SNP   5333 31630 0.169       32.3 2L       2L_1546968… NA
+ 3 2L    2L_10472445_SNP  5112 31319 0.163       26.9 2L       2L_3355609… NA
+ 4 2L    2L_17718870_SNP  4864 32045 0.152       36.5 3R       3R_8290338… NA
+ 5 3L    3L_15397566_SNP  4704 30725 0.153       23.3 3R       3R_2672585… NA
+ 6 2L    2L_19046726_SNP  4543 30504 0.149       26.4 3L       3L_1405064… NA
+ 7 2R    2R_17962128_SNP  4441 32363 0.137       29.9 2L       2L_1374641… NA
+ 8 3L    3L_12071360_SNP  4288 31140 0.138       25.8 2L       2L_7074137… NA
+ 9 3R    3R_24226338_SNP  4279 30614 0.140       21.4 2R       2R_1556178… NA
+10 3R    3R_23721745_SNP  4211 31382 0.134       27.4 2L       2L_4454524… NA
+11 3R    3R_8687455_SNP   4203 31735 0.132       24.7 3R       3R_2431233… NA
+12 3R    3R_26080647_SNP  4154 30913 0.134       31   3L       3L_6020588… NA
+13 3R    3R_4240684_SNP   4069 30046 0.135       27.2 2L       2L_3588490… NA
+14 2R    2R_10694198_SNP  4042 31368 0.129       26.6 3R       3R_2672585… NA
+15 3R    3R_25310430_SNP  3929 30658 0.128       23.0 2R       2R_1638426… NA
+16 3L    3L_14118084_SNP  3901 31073 0.126       22.8 3R       3R_1908509… NA
+17 2L    2L_17187409_SNP  3812 32604 0.117       24.4 2R       2R_9257219… NA
+18 3R    3R_10019089_SNP  3787 32645 0.116       36.0 2L       2L_4078066… NA
+19 2R    2R_18970901_SNP  3765 30832 0.122       23.0 2R       2R_5145734… NA
+20 2R    2R_12809255_SNP  3731 31249 0.119       20.8 2L       2L_1977687… NA   
+A tibble: 20 × 9
+   CHR   SNP             N_SIG N_TOT    PROP BEST_CHISQ BEST_CHR BEST_SNP  X9
+                                   
+ 1 2L    2L_8838929_SNP   6462 32017 0.202         45.4 2R       2R_17951… NA
+ 2 2R    2R_17951677_SNP   351 36458 0.00963       45.4 2L       2L_88389… NA
+ 3 3L    3L_9559963_SNP    390 36466 0.0107        45.2 2L       2L_88389… NA
+ 4 2L    2L_8227202_SNP    392 36400 0.0108        44.9 2L       2L_88389… NA
+ 5 2R    2R_11464550_SNP   456 36468 0.0125        43.4 2L       2L_88389… NA
+ 6 3L    3L_9115079_SNP    380 36468 0.0104        43.1 2L       2L_88389… NA
+ 7 2R    2R_14324251_SNP   302 36429 0.00829       41.8 2L       2L_88389… NA
+ 8 2L    2L_3567609_SNP    441 36412 0.0121        41.7 2L       2L_88389… NA
+ 9 2R    2R_7832835_SNP    328 36446 0.009         41.3 2L       2L_88389… NA
+10 2L    2L_20460702_SNP   442 36289 0.0122        40.1 2L       2L_88389… NA
+11 3L    3L_10137385_SNP   435 36470 0.0119        39.9 2L       2L_88389… NA
+12 2L    2L_12953184_SNP  1735 35877 0.0484        38.9 3R       3R_51843… NA
+13 3R    3R_5184332_SNP   1332 36129 0.0369        38.9 2L       2L_12953… NA
+14 2L    2L_5128323_SNP    396 36362 0.0109        38.4 2L       2L_13575… NA
+15 2L    2L_13575260_SNP  1147 35754 0.0321        38.4 2L       2L_51283… NA
+16 2R    2R_17156739_SNP   433 36464 0.0119        38.4 2L       2L_88389… NA
+17 2L    2L_10091345_SNP   225 36326 0.00619       38.0 2L       2L_88389… NA
+18 3L    3L_19130269_SNP   744 36302 0.0205        38.0 3L       3L_20288… NA
+19 3L    3L_20288087_SNP  1300 35857 0.0363        38.0 3L       3L_19130… NA
+20 2R    2R_6057606_SNP    436 36470 0.0120        37.7 2L       2L_88389… NA
+
+ChatGPT:
+That is genuinely exciting. Your interpretation is correct: the five strongest interactions in your output all pass the Bonferroni threshold of approximately (7.5 \times 10^{-11}), based on the 665,231,050 possible SNP pairs in the scan.
+
+
+
+SNP pair
+Interaction coefficient
+P-value
+
+
+
+2L: 8,838,929 × 2R: 17,951,677
+8.94
+(1.60 \times 10^{-11})
+
+
+2L: 8,838,929 × 3L: 9,559,963
+-9.61
+(1.83 \times 10^{-11})
+
+
+2L: 8,227,202 × 2L: 8,838,929
+9.06
+(2.07 \times 10^{-11})
+
+
+2L: 8,838,929 × 2R: 11,464,550
+8.71
+(4.53 \times 10^{-11})
+
+
+2L: 8,838,929 × 3L: 9,115,079
+9.02
+(5.15 \times 10^{-11})
+
+
+One thing that immediately stands out is that the SNP at 2L: 8,838,929 occurs in all five of these interactions. In fact, it appears repeatedly throughout your top 20. That makes it a particularly interesting locus to investigate.
+There are two important qualifications before we interpret this biologically:
+
+The Bonferroni threshold is based on the total number of possible pairs, not necessarily the number of valid tests PLINK actually performed. This is a conservative denominator, which is appropriate here.
+These are statistical interaction signals, not yet evidence that the two variants interact through a particular molecular mechanism. Population structure, correlated genotypes, and unusual genotype combinations are all worth investigating, especially given the relatively small sample of 193 lines.
+
+First, let's quantify the strongest signals in R
+I'd make the Bonferroni threshold explicit in the analysis, rather than relying on visual inspection:
+n_tests <- 665231050
+bonferroni_threshold <- 0.05 / n_tests
+
+bonferroni_threshold
+
+Then extract all interactions that pass it:
+bonferroni_hits <- interactions %>%
+  filter(P < bonferroni_threshold) %>%
+  arrange(P) %>%
+  select(CHR1, SNP1, CHR2, SNP2, BETA_INT, STAT, P)
+
+bonferroni_hits
+nrow(bonferroni_hits)
+
+And quantify how often each SNP appears among the strongest interactions:
+top20_snps <- bind_rows(
+  interactions %>%
+    arrange(P) %>%
+    slice_head(n = 20) %>%
+    transmute(CHR = CHR1, SNP = SNP1),
+
+  interactions %>%
+    arrange(P) %>%
+    slice_head(n = 20) %>%
+    transmute(CHR = CHR2, SNP = SNP2)
+) %>%
+  count(CHR, SNP, sort = TRUE)
+
+top20_snps %>%
+  slice_head(n = 15)
+
+One detail about your summary table
+The N_SIG column is not counting Bonferroni-significant interactions. It reflects PLINK's less stringent interaction-reporting threshold (--epi2, which defaults to 0.01). So, for example, the 6,462 reported for 2L: 8,838,929 does not mean that SNP has 6,462 genome-wide significant interactions.
+Also, the X8 and X9 columns filled with NA are just extra empty columns in the files. They can be safely removed.
+My suggestion for the next step: let's investigate 2L: 8,838,929. I'd like to establish whether its repeated appearance reflects a genuinely interesting interaction pattern or something about its genotype distribution in these 193 lines. We can start by looking at its allele frequency and the genotype combinations for its strongest interaction.
+
+If you want, I can:
+
+Crear tabla de interacciones SNP
+Generar gráfico Manhattan para interacciones fuertes
+Resumir los hallazgos clave del análisis

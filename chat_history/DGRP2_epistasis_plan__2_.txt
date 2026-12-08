@@ -1,0 +1,1379 @@
+DGRP2 epistasis plan (2)
+========================
+
+ChatGPT:
+That makes sense, particularly for an epistasis scan. With 193 lines, rare alleles will produce very small genotype classes, making interaction estimates unstable and reducing power. I'd favour a relatively stringent, defensible QC set rather than retaining variants simply to maximise coverage.
+Based on your summaries, I'd suggest:
+
+
+
+Filter
+Proposed threshold
+Variants retained
+
+
+
+Minor allele frequency
+MAF ≥ 0.05
+1,797,555 (45.4%)
+
+
+Variant missingness
+F_MISS ≤ 0.05
+2,910,621 (73.4%)
+
+
+These are the counts for each filter independently. The number retained after applying both will be lower, and we should calculate that directly.
+My proposed starting thresholds:
+
+MAF ≥ 0.05: excludes variants where the minor allele is present in fewer than roughly 10 of your 193 lines, assuming diploid genotypes.
+Missingness ≤ 0.05: requires at least 95% of genotypes to be called at each variant.
+
+One caveat: MAF alone doesn't guarantee adequate genotype counts for an interaction. Some variants with MAF just above 0.05 can still have sparse genotype combinations when paired with another SNP. We'll need to keep that in mind when interpreting the results.
+Apply both filters
+Let's create a filtered dataset, while keeping the original files untouched:
+plink \
+  --bfile ../data/dgrp2_lifespan_snps \
+  --allow-extra-chr \
+  --maf 0.05 \
+  --geno 0.05 \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_qc05
+
+Then check the number of variants and samples retained:
+wc -l ../data/dgrp2_lifespan_qc05.bim
+wc -l ../data/dgrp2_lifespan_qc05.fam
+
+I'd also like to inspect the per-sample missingness before proceeding. We don't want to exclude a substantial number of samples unnecessarily, but a poorly genotyped line could affect many interaction tests.
+plink \
+  --bfile ../data/dgrp2_lifespan_qc05 \
+  --allow-extra-chr \
+  --missing \
+  --out ../data/dgrp2_lifespan_qc05_missing
+
+In R:
+sample_missing <- read_table(
+  "../data/dgrp2_lifespan_qc05_missing.imiss",
+  show_col_types = FALSE
+)
+
+summary(sample_missing$F_MISS)
+
+One important point for the next stage: even after these filters, you may retain well over a million SNPs. An exhaustive pairwise scan at that scale is computationally impractical. We'll need to decide how to construct a genome-wide, LD-pruned marker set for the initial epistasis scan, rather than assuming these QC filters alone make the scan feasible.
+Send me the filtered variant count and the sample missingness summary, and we'll take the next step.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --maf 0.05 
+  --geno 0.05 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_qc05
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/dgrp2_lifespan_qc05.log.
+Options in effect:
+  --allow-extra-chr
+  --bfile ../data/dgrp2_lifespan_snps
+  --geno 0.05
+  --maf 0.05
+  --make-bed
+  --out ../data/dgrp2_lifespan_qc05
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+3963420 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/dgrp2_lifespan_qc05.nosex .
+Using 1 thread (no multithreaded calculations invoked).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.958497.
+1052799 variants removed due to missing genotype data (--geno).
+2002450 variants removed due to minor allele threshold(s)
+(--maf/--max-maf/--mac/--max-mac).
+908171 variants and 193 people pass filters and QC.
+Note: No phenotypes present.
+--make-bed to ../data/dgrp2_lifespan_qc05.bed + ../data/dgrp2_lifespan_qc05.bim
+
+../data/dgrp2_lifespan_qc05.fam ... done.
+~/P00_Final_Project/BIOM5350_final_project/code$ wc -l ../data/dgrp2_lifespan_qc05.bim
+wc -l ../data/dgrp2_lifespan_qc05.fam
+908171 ../data/dgrp2_lifespan_qc05.bim
+193 ../data/dgrp2_lifespan_qc05.fam
+
+ChatGPT:
+Excellent. You've reduced the dataset from 3,963,420 to 908,171 SNPs, while retaining all 193 phenotype-matched lines.
+
+  **Current QC results**
+  
+    
+      
+      Variants retained
+    
+    
+      
+      Samples retained
+    
+  
+  
+  Approximately 22.9% of the original SNPs remain after applying both filters.
+One interesting observation: the combined filters retained substantially fewer variants than either filter alone. That's expected because a variant must pass both MAF and missingness thresholds.
+Next: check sample-level missingness
+Before LD pruning, let's check whether any individual lines have unusually high missingness. Run:
+plink \
+  --bfile ../data/dgrp2_lifespan_qc05 \
+  --allow-extra-chr \
+  --missing \
+  --out ../data/dgrp2_lifespan_qc05_missing
+
+Then in R:
+sample_missing <- read_table(
+  "../data/dgrp2_lifespan_qc05_missing.imiss",
+  show_col_types = FALSE
+)
+
+summary(sample_missing$F_MISS)
+
+sample_missing %>%
+  arrange(desc(F_MISS)) %>%
+  select(FID, IID, F_MISS)
+
+This will tell us whether a small number of lines are responsible for disproportionate missingness.
+Why we're checking this before epistasis
+Even with 908,171 SNPs, an exhaustive pairwise scan would involve approximately 412 billion SNP pairs. So we will need to reduce the marker set further, probably using LD pruning, before running PLINK's epistasis test.
+I want to preserve the distinction between:
+
+QC filtering: removing unreliable or low-frequency variants.
+LD pruning: reducing redundant markers for computationally manageable genome-wide testing.
+
+We'll handle those separately so that we can justify each decision in your methods.
+
+You:
+sample_missing <- read_table(
+  "/home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2_lifespan_qc05_missing.imiss",
+  show_col_types = FALSE
+)
+summary(sample_missing$F_MISS)
+     Min.   1st Qu.    Median      Mean   3rd Qu.      Max.
+0.0006486 0.0112300 0.0177400 0.0270222 0.0336600 0.1493000
+
+ChatGPT:
+That looks generally good. The median sample missingness is only 1.77%, and the mean is 2.70%. Most lines therefore have fairly complete genotype data.
+The maximum of 14.93% is worth investigating, though. I'd check which lines have the highest missingness before deciding whether to exclude any.
+sample_missing %>%
+  arrange(desc(F_MISS)) %>%
+  select(FID, IID, F_MISS) %>%
+  slice_head(n = 10)
+
+I'd also visualise the distribution:
+ggplot(sample_missing, aes(x = F_MISS)) +
+  geom_histogram(bins = 30, colour = "black") +
+  geom_vline(
+    xintercept = 0.05,
+    linetype = "dashed",
+    colour = "red"
+  ) +
+  labs(
+    x = "Proportion of missing genotypes",
+    y = "Number of DGRP lines",
+    title = "Sample-level genotype missingness"
+  ) +
+  theme_classic()
+
+My recommendation: don't remove any lines yet. A single line with 15% missingness isn't automatically unusable, particularly if the remaining 192 lines are reasonably complete. We should inspect the highest-missingness lines and then decide whether there is a defensible exclusion threshold.
+One additional consideration: because this is DGRP data, we should be cautious about excluding lines solely because their missingness is higher. We don't want to introduce an unnecessary sample-selection bias.
+
+You:
+I want to keep all the lines.  I will include the note about high missingness in some lines but lets run the analysis with all the lines and see what it looks like.  Now we have the phenotypic data and a filtered genotype matrix.  what do we need to do to run plink?
+
+ChatGPT:
+Sounds good. We'll retain all 193 lines, document the variation in sample-level missingness, and proceed with the same genotype dataset. That's a reasonable exploratory decision, provided we acknowledge the potential effect of missing genotypes on individual interaction tests.
+We now have the two essential inputs:
+
+Genotypes: dgrp2_lifespan_qc05 (.bed, .bim, .fam), containing 908,171 filtered SNPs across 193 lines.
+Phenotypes: lifespan_standard_female.txt, containing the female lifespan measurements matched to the same DGRP lines.
+
+Before running epistasis, there are two important things to do: attach the phenotype to the genotype dataset, and reduce the marker set to something computationally manageable.
+1. Attach the phenotype to the genotype dataset
+Your phenotype file already has the correct format:
+FID       IID       lifespan
+line_21   line_21   63.1
+line_26   line_26   52.4
+...
+
+PLINK can read this directly. Let's create a new binary dataset with the phenotype attached:
+plink \
+  --bfile ../data/dgrp2_lifespan_qc05 \
+  --pheno ../data/lifespan_standard_female.txt \
+  --pheno-name lifespan \
+  --allow-no-sex \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_pheno
+
+The --allow-no-sex flag is important here because all 193 lines currently have ambiguous sex codes in the .fam file. It allows PLINK to retain their phenotype values despite that missing sex information. 
+Check the resulting files:
+wc -l ../data/dgrp2_lifespan_pheno.fam
+head ../data/dgrp2_lifespan_pheno.fam
+
+The .fam file should have 193 rows, and its sixth column should now contain lifespan values rather than -9.
+2. Reduce the number of SNPs using LD pruning
+This is the next major step. Even with 908,171 SNPs, there are approximately 412 billion possible pairs to test.
+We can use PLINK's --indep-pairwise to select a representative set of less-correlated SNPs.
+For an initial exploratory scan, I'd start with:
+plink \
+  --bfile ../data/dgrp2_lifespan_pheno \
+  --allow-extra-chr \
+  --indep-pairwise 50 5 0.2 \
+  --out ../data/dgrp2_lifespan_pruning
+
+This uses:
+
+50: a sliding window of 50 SNPs.
+5: advances the window by five SNPs each time.
+0.2: removes one of a pair of SNPs when their (r^2) exceeds 0.2.
+
+This produces two important files:
+
+.prune.in: SNPs retained for analysis.
+.prune.out: SNPs excluded because of LD.
+
+We will use the .prune.in list to create our reduced genotype dataset.
+One important point before running the epistasis scan: your chromosomes are currently labelled 2L, 2R, 3L, 3R, 4, and 23. We should establish exactly what 23 represents and how PLINK is treating these chromosome codes. This matters because chromosome handling can affect which pairs PLINK tests.
+3. Run the actual epistasis test
+Once the marker set is ready, we'll use:
+--epistasis
+
+This is appropriate for your continuous lifespan phenotype. PLINK fits a linear model for each SNP pair:
+[
+Y = \beta_0 + \beta_1g_A + \beta_2g_B
+
+\beta_3(g_Ag_B) + \epsilon
+]
+
+The interaction coefficient, (\beta_3), is tested for significance. --fast-epistasis is a different procedure designed for case/control phenotypes, so we won't use it here. 
+
+Let's do this in sequence. First, run the phenotype attachment command and show me the first few rows of the resulting .fam file. Then we'll check the chromosome coding and decide on the LD-pruning strategy before launching the scan.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --pheno ../data/lifespan_standard_female.txt 
+  --pheno-name lifespan 
+  --allow-no-sex 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pheno
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/dgrp2_lifespan_pheno.log.
+Options in effect:
+  --allow-no-sex
+  --bfile ../data/dgrp2_lifespan_qc05
+  --make-bed
+  --out ../data/dgrp2_lifespan_pheno
+  --pheno ../data/lifespan_standard_female.txt
+  --pheno-name lifespan
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+Error: Invalid chromosome code '2L' on line 191127 of .bim file.
+(Use --allow-extra-chr to force it to be accepted.)
+
+ChatGPT:
+PLINK needs the --allow-extra-chr flag for your Drosophila chromosome names. We used it during QC, but omitted it from the phenotype attachment command.
+Just rerun the same command with that flag included:
+plink \
+  --bfile ../data/dgrp2_lifespan_qc05 \
+  --pheno ../data/lifespan_standard_female.txt \
+  --pheno-name lifespan \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_pheno
+
+This doesn't change your chromosome labels or remove any variants. It simply tells PLINK to accept non-human chromosome codes such as 2L, 2R, 3L, and 3R.
+Then check:
+wc -l ../data/dgrp2_lifespan_pheno.fam
+head ../data/dgrp2_lifespan_pheno.fam
+
+We want to confirm 193 samples and lifespan values in the sixth column.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ wc -l ../data/dgrp2_lifespan_pheno.fam
+head ../data/dgrp2_lifespan_pheno.fam
+193 ../data/dgrp2_lifespan_pheno.fam
+line_21 line_21 0 0 0 49.76
+line_26 line_26 0 0 0 46.39
+line_28 line_28 0 0 0 54
+line_31 line_31 0 0 0 71.88
+line_32 line_32 0 0 0 52.56
+line_38 line_38 0 0 0 48.27
+line_40 line_40 0 0 0 56.84
+line_41 line_41 0 0 0 59.24
+line_42 line_42 0 0 0 45.8
+line_45 line_45 0 0 0 48.27
+
+ChatGPT:
+Perfect. The phenotype attachment worked.
+
+193 samples retained.
+FID/IID identifiers match the VCF sample names.
+The sixth .fam column now contains female lifespan values.
+No samples have been lost.
+
+We now have a PLINK dataset ready for the next stage.
+Next: check chromosome coding
+Before LD pruning, let's establish what chromosome 23 represents. Your original dataset contained:
+2L, 2R, 3L, 3R, 4, and 23.
+In Drosophila, chromosome 23 may be a custom code for the X chromosome, but let's verify rather than assume.
+Run:
+awk '{print $1}' ../data/dgrp2_lifespan_pheno.bim | sort | uniq -c
+
+This will give us the chromosome counts in the filtered dataset.
+Then run:
+grep -m 10 -E '^23[[:space:]]' ../data/dgrp2_lifespan_pheno.bim
+
+This will show us some of the variant IDs and positions on chromosome 23.
+Once we understand the chromosome coding, we'll proceed with LD pruning. I also want to make sure we handle chromosome boundaries correctly so that LD windows don't inadvertently span separate chromosome arms.
+
+You:
+let's focus on the autosomes for this.  let's also exclude chr 4.  so i just want to us 2L, 2R, 3L, 3R
+
+ChatGPT:
+That simplifies things. We'll restrict the epistasis analysis to the four major autosomal arms:
+
+2L
+2R
+3L
+3R
+
+We'll exclude chromosome 4 and chromosome 23 entirely. This also means we don't need to resolve the chromosome 23 coding.
+1. Create an autosome-only dataset
+PLINK can do this with --chr:
+plink \
+  --bfile ../data/dgrp2_lifespan_pheno \
+  --chr 2L 2R 3L 3R \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_autosomes
+
+This retains the phenotype information and all 193 lines while excluding the other chromosome codes.
+2. Verify the result
+Run:
+awk '{print $1}' ../data/dgrp2_lifespan_autosomes.bim | sort | uniq -c
+
+And:
+wc -l ../data/dgrp2_lifespan_autosomes.bim
+wc -l ../data/dgrp2_lifespan_autosomes.fam
+
+We should see only the four requested chromosome arms and 193 samples.
+3. Then we'll LD-prune
+Once that's confirmed, we'll run LD pruning separately across the four chromosome arms, using a window that cannot cross chromosome boundaries. That will give us a representative genome-wide SNP set for the initial epistasis scan.
+One methodological note: this is an autosomal analysis of chromosome arms 2 and 3, not a complete genome-wide analysis, so we'll describe it that way in the project.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ awk '{print $1}' ../data/dgrp2_lifespan_autosomes.bim | sort | uniq -c
+ 128913 2L
+ 200618 2R
+ 268306 3L
+ 119208 3R
+~/P00_Final_Project/BIOM5350_final_project/code$ wc -l ../data/dgrp2_lifespan_autosomes.bim
+wc -l ../data/dgrp2_lifespan_autosomes.fam
+717045 ../data/dgrp2_lifespan_autosomes.bim
+193 ../data/dgrp2_lifespan_autosomes.fam
+
+ChatGPT:
+Great. The autosomal dataset is exactly what we wanted:
+
+
+
+Chromosome arm
+SNPs
+
+
+
+2L
+128,913
+
+
+2R
+200,618
+
+
+3L
+268,306
+
+
+3R
+119,208
+
+
+Total
+717,045
+
+
+All 193 lines are retained, and the phenotype remains attached.
+Next: LD pruning
+We now need to reduce the 717,045 SNPs to a manageable set for pairwise interaction testing.
+I'd start with a moderately stringent LD-pruning threshold of (r^2 = 0.2), using a 50-SNP window advanced in steps of five SNPs.
+One important detail: we'll prune each chromosome arm separately. This avoids any possibility of LD windows crossing chromosome boundaries.
+Run these four commands:
+for chr in 2L 2R 3L 3R
+do
+  plink \
+    --bfile ../data/dgrp2_lifespan_autosomes \
+    --chr "$chr" \
+    --allow-extra-chr \
+    --indep-pairwise 50 5 0.2 \
+    --out "../data/prune_${chr}"
+done
+
+This produces .prune.in and .prune.out files for each chromosome arm.
+Then combine the retained SNP lists:
+cat ../data/prune_*.prune.in > ../data/dgrp2_lifespan_pruned.snplist
+
+And count them:
+wc -l ../data/dgrp2_lifespan_pruned.snplist
+
+Why this matters: LD pruning removes redundant correlated markers, but it doesn't necessarily preserve every potentially interesting epistatic interaction. We'll treat this as an initial genome-wide discovery scan, not a definitive test of every possible pair of variants.
+Send me the retained SNP count. That will let us calculate the number of pairwise tests before deciding how to run PLINK's epistasis analysis.
+
+You:
+~/P00_Final_Project/BIOM5350_final_project/code$ wc -l ../data/dgrp2_lifespan_pruned.snplist
+152152 ../data/dgrp2_lifespan_pruned.snplist
+
+ChatGPT:
+Good. LD pruning has reduced the marker set from 717,045 to 152,152 SNPs, retaining approximately 21.2% of the autosomal variants.
+That's a substantial reduction, but there is still an important computational issue.
+1. How many interactions would we test?
+For 152,152 SNPs, the number of unique pairs is:
+[
+\frac{152152(152152-1)}{2}
+= 11,574,?
+]
+Approximately 11.6 billion pairwise tests.
+That's still an enormous scan for PLINK 1.9, particularly with a quantitative phenotype.
+2. Create the pruned genotype dataset
+Let's first create the actual binary dataset containing only the retained SNPs:
+plink \
+  --bfile ../data/dgrp2_lifespan_autosomes \
+  --extract ../data/dgrp2_lifespan_pruned.snplist \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_pruned
+
+Then check:
+wc -l ../data/dgrp2_lifespan_pruned.bim
+wc -l ../data/dgrp2_lifespan_pruned.fam
+
+We should see 152,152 variants and 193 samples.
+3. A decision before running epistasis
+I would not launch an 11.6-billion-pair scan yet. We need to establish a realistic testing strategy.
+There are a few possibilities:
+
+Genome-wide discovery scan: further reduce the marker set, accepting that this sacrifices some resolution.
+Candidate-based epistasis: test interactions among variants selected using biological knowledge or independent evidence.
+Two-stage analysis: perform a broad initial screen, then investigate promising regions using denser markers.
+
+I favour the two-stage approach because it gives us a defensible genome-wide discovery component without pretending that we can exhaustively test every possible pair.
+For now, let's create and verify the pruned dataset. Then we can decide how aggressively to reduce the marker set, with the actual number of tests and statistical power in mind.
+
+You:
+what are you proposing? I think there are 3 easy ways to decrease teh number of SNPs we could be more stringet with the MAF or missingness filters.  or we could prune more aggressively for LD.  How did the pruning work before.  I think i'm in favor of pruning more to reduce the number of input SNPs.  how many more steps till we run the epi GWAS?
+
+ChatGPT:
+I agree with your preference. I'd try more aggressive LD pruning before tightening the MAF or missingness filters again. You've already applied reasonably stringent QC (MAF ≥ 0.05 and SNP missingness ≤ 0.05), and I wouldn't discard more variants based on those same criteria without a biological or statistical reason.
+The distinction is that MAF and missingness filters remove variants based on their individual data quality, whereas LD pruning removes redundant information. For an initial genome-wide epistasis scan, reducing redundancy is a sensible way to make the analysis tractable.
+1. How the previous pruning worked
+You ran:
+--indep-pairwise 50 5 0.2
+
+PLINK did the following:
+
+Considered windows of 50 consecutive SNPs.
+Moved each window forward by five SNPs.
+Within each window, calculated pairwise linkage disequilibrium ((r^2)).
+Removed SNPs from highly correlated pairs until the remaining markers met the LD threshold of 0.2.
+
+The result was 152,152 SNPs from 717,045.
+Importantly, this does not mean every retained SNP is independent of every other retained SNP. The pruning is based on local, overlapping windows, and longer-range LD can remain.
+2. How much more aggressively should we prune?
+I'd compare three thresholds, keeping the window and step size unchanged:
+
+
+
+Setting
+LD threshold
+Interpretation
+
+
+
+Previous
+0.20
+Moderate pruning
+
+
+Option A
+0.10
+More stringent
+
+
+Option B
+0.05
+Very stringent
+
+
+My preference is to try (r^2 = 0.05) as the next candidate, but compare the number of SNPs retained at all three thresholds before deciding. We can then calculate the number of pairwise tests for each.
+I think we're on the same page. I'd rather reduce the number of markers through LD pruning than keep tightening the MAF and missingness thresholds. We can retain the current QC criteria and make the pruning decision separately.
+There are two things worth clarifying about the previous pruning.
+1. What did 50 5 0.2 actually do?
+Your command was:
+--indep-pairwise 50 5 0.2
+
+The parameters mean:
+
+50: a window of 50 consecutive SNPs, not 50 kb.
+5: move the window forward by five SNPs at a time.
+0.2: remove SNPs from highly correlated pairs until the remaining SNPs meet the LD threshold.
+
+PLINK calculates LD using correlations between genotype allele counts. It produces a set of approximately independent markers, not a guarantee that all retained markers are independent across the entire genome. 
+Your result was 152,152 SNPs, or 21.2% of the original autosomal set.
+2. Let's compare more stringent pruning
+I'd keep the window and step size unchanged initially, and compare two stricter LD thresholds:
+
+(r^2 \leq 0.10)
+(r^2 \leq 0.05)
+
+Run:
+for r2 in 0.10 0.05
+do
+  for chr in 2L 2R 3L 3R
+  do
+    plink \
+      --bfile ../data/dgrp2_lifespan_autosomes \
+      --chr "$chr" \
+      --allow-extra-chr \
+      --indep-pairwise 50 5 "$r2" \
+      --out "../data/prune_${chr}_${r2}"
+  done
+
+  cat \
+    ../data/prune_2L_${r2}.prune.in \
+    ../data/prune_2R_${r2}.prune.in \
+    ../data/prune_3L_${r2}.prune.in \
+    ../data/prune_3R_${r2}.prune.in \
+    > "../data/pruned_${r2}.snplist"
+
+  echo "LD threshold: $r2"
+  wc -l "../data/pruned_${r2}.snplist"
+done
+
+This will give us two alternative marker sets to compare.
+3. How many interactions are we trying to get down to?
+Here's the scale of the problem:
+
+
+
+SNPs
+Pairwise interactions
+
+
+
+152,152
+11.58 billion
+
+
+50,000
+1.25 billion
+
+
+20,000
+200 million
+
+
+10,000
+50 million
+
+
+5,000
+12.5 million
+
+
+I'd ideally like to get towards 5,000–10,000 SNPs for an initial scan. That's still a substantial number of tests, but much more manageable than billions.
+One caveat: a 50-SNP window is quite local in physical distance in a dense dataset. If the stricter (r^2) thresholds don't reduce the marker count sufficiently, we can also experiment with a larger physical window (e.g. 50 kb). I wouldn't change both parameters simultaneously just yet, because we want to understand what is responsible for the reduction.
+4. How many steps until the epistasis analysis?
+We're quite close. Once we've chosen the marker set, there are only two main steps:
+
+Extract the retained SNPs into a new PLINK binary dataset.
+Run --epistasis on that dataset.
+
+PLINK 1.9 does support linear-regression epistasis testing with a quantitative phenotype such as lifespan. It tests the SNP-by-SNP interaction coefficient. 
+We'll also need to account for multiple testing when interpreting the results, rather than treating the default PLINK output threshold as a significance threshold.
+For now, run the two pruning comparisons and send me the resulting SNP counts. Then we can settle on the final marker set and get the actual analysis running.
+
+You:
+for 0.1 the numb rof SNPs was 76685. for 0.05 the number is 36476
+
+ChatGPT:
+Great. That's a substantial reduction, particularly at (r^2 = 0.05).
+Let's compare all three pruning thresholds:
+
+
+
+LD threshold
+SNPs retained
+Proportion of 717,045
+
+
+
+0.20
+152,152
+21.2%
+
+
+0.10
+76,685
+10.7%
+
+
+0.05
+36,476
+5.1%
+
+
+The number of pairwise tests would be:
+
+
+
+LD threshold
+SNP pairs
+
+
+
+0.20
+11.58 billion
+
+
+0.10
+2.94 billion
+
+
+0.05
+665 million
+
+
+
+📊
+bar
+Number of possible unique SNP pairs at each LD-pruning threshold.
+Threshold SNP pairs
+0.20 11,574
+0.10 2,936
+0.05 665
+My recommendation: use 0.05 for now
+I think 36,476 SNPs is a reasonable starting point for a more stringent genome-wide discovery scan. It preserves substantially more markers than an arbitrary reduction to 5,000 or 10,000, while removing considerable LD redundancy.
+However, 665 million tests is still a lot. We should check whether PLINK can realistically complete this scan before committing to it. We also need to be careful about the statistical interpretation of testing so many interactions.
+Next step: create the final pruned dataset
+Run:
+plink \
+  --bfile ../data/dgrp2_lifespan_autosomes \
+  --extract ../data/pruned_0.05.snplist \
+  --allow-extra-chr \
+  --make-bed \
+  --out ../data/dgrp2_lifespan_pruned005
+
+Then verify:
+wc -l ../data/dgrp2_lifespan_pruned005.bim
+wc -l ../data/dgrp2_lifespan_pruned005.fam
+
+We should see 36,476 SNPs and 193 lines.
+One important correction to our planning: before launching the full scan, I want to verify the exact PLINK 1.9 --epistasis behaviour for quantitative phenotypes and its computational requirements. We should not assume that a 665-million-pair scan will finish simply because the input dataset is smaller. Once the dataset is created, we'll do that check and then run the analysis.
+
+You:
+okay, lets take a moment and clean up this script: 
+look at VCF
+zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM'
+zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM' | awk '{print NF-9}'
+install plink
+cd /home/user/P00_Final_Project/BIOM5350_final_project/software
+Download the Linux 64-bit PLINK 1.9 binary
+wget https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20241022.zip
+Unzip
+unzip plink_linux_x86_64_20241022.zip
+Make executable
+chmod +x plink
+./plink --version
+echo 'export PATH="$HOME/P00_Final_Project/BIOM5350_final_project/software:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+convert VCF into input format for epiGWAS
+old version
+#plink \
+--vcf ../data/dgrp2.vcf.gz \
+--double-id \
+--allow-extra-chr \
+--make-bed \
+--out ../data/dgrp2_raw
+#wc -l ../data/dgrp2_raw.fam
+#head ../data/dgrp2_raw.fam
+#head ../data/dgrp2_raw.bim
+This version filters out samples for which i do not have genotypic data
+plink 
+  --bfile ../data/dgrp2_raw 
+  --keep ../data/lifespan_samples.keep 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan
+Number of samples
+wc -l ../data/dgrp2_lifespan.fam
+Number of variants
+wc -l ../data/dgrp2_lifespan.bim
+Inspect chromosome distribution
+awk '{print $1}' ../data/dgrp2_lifespan.bim | sort | uniq -c
+Inspect variant types and IDs
+head ../data/dgrp2_lifespan.bim
+creates the genotype matrix and runs quality control
+plink 
+  --bfile ../data/dgrp2_lifespan 
+  --allow-extra-chr 
+  --snps-only just-acgt 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_snps
+wc -l ../data/dgrp2_lifespan_snps.bim
+plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --missing 
+  --freq 
+  --het 
+  --out ../data/dgrp2_lifespan_qc
+head ../data/dgrp2_lifespan_qc.lmiss
+head ../data/dgrp2_lifespan_qc.imiss
+head ../data/dgrp2_lifespan_qc.frq
+head ../data/dgrp2_lifespan_qc.het
+create a filtered genotype matix
+plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --maf 0.05 
+  --geno 0.05 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_qc05
+assess per genotype missingness
+plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --allow-extra-chr 
+  --missing 
+  --out ../data/dgrp2_lifespan_qc05_missing
+add phenotype data to genetic data
+plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --pheno ../data/lifespan_standard_female.txt 
+  --pheno-name lifespan 
+  --allow-extra-chr 
+  --allow-no-sex 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pheno
+switch to just the main autosomes instead of all chr to avoid sex specific interactions
+plink 
+  --bfile ../data/dgrp2_lifespan_pheno 
+  --chr 2L 2R 3L 3R 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_autosomes
+LD pruning
+for chr in 2L 2R 3L 3R
+do
+  plink 
+    --bfile ../data/dgrp2_lifespan_autosomes 
+    --chr "$chr" 
+    --allow-extra-chr 
+    --indep-pairwise 50 5 0.05 
+    --out "../data/prune_${chr}"
+done
+combine outputs
+cat ../data/prune_*.prune.in > ../data/dgrp2_lifespan_pruned.snplist
+number of retained SNPs
+wc -l ../data/dgrp2_lifespan_pruned.snplist
+make pruned dataset
+plink 
+  --bfile ../data/dgrp2_lifespan_autosomes 
+  --extract ../data/dgrp2_lifespan_pruned.snplist 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pruned
+wc -l ../data/dgrp2_lifespan_pruned.bim
+wc -l ../data/dgrp2_lifespan_pruned.fam can you add better annotations to explain what's happnening and remove unnecessary steps
+
+ChatGPT:
+I'd organise this into a reproducible pipeline with clear stages: input inspection, PLINK installation, genotype preparation, QC, phenotype integration, chromosome selection, and LD pruning.
+I've removed redundant inspection commands, the commented-out old conversion, and intermediate checks that don't contribute to the analysis. I've also made the output names consistent and added explanations of why each step is performed.
+One important distinction: the phenotype file and sample keep-list are prepared separately in R, so this script assumes those already exist.
+Cleaned PLINK preparation script
+# ============================================================
+DGRP2 PAIRWISE EPISTASIS ANALYSIS
+Genotype preparation and quality control using PLINK 1.9
+
+Phenotype: Female lifespan (Lifespan_standard_female)
+Samples:   193 DGRP lines with available lifespan measurements
+Genome:    D. melanogaster autosomes 2L, 2R, 3L, 3R
+
+Final output: LD-pruned genotype dataset for epistasis testing
+============================================================
+------------------------------------------------------------
+1. SET UP PLINK
+------------------------------------------------------------
+Install PLINK 1.9 if it is not already available.
+This downloads the Linux 64-bit binary.
+cd ~/P00_Final_Project/BIOM5350_final_project/software
+wget https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20241022.zip
+unzip -o plink_linux_x86_64_20241022.zip
+chmod +x plink
+Add PLINK to PATH (only necessary once).
+If already added to ~/.bashrc, do not repeat this line.
+echo 'export PATH="$HOME/P00_Final_Project/BIOM5350_final_project/software:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+plink --version
+------------------------------------------------------------
+2. CONVERT VCF TO PLINK BINARY FORMAT
+------------------------------------------------------------
+Convert the original DGRP2 VCF into PLINK's binary format:
+.bed = genotype data
+.bim = variant information
+.fam = sample information
+
+--double-id: use the VCF sample ID as both FID and IID.
+--allow-extra-chr: permit Drosophila chromosome names.
+cd ~/P00_Final_Project/BIOM5350_final_project/code
+plink 
+  --vcf ../data/dgrp2.vcf.gz 
+  --double-id 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_raw
+------------------------------------------------------------
+3. RETAIN SAMPLES WITH AVAILABLE PHENOTYPE DATA
+------------------------------------------------------------
+Keep only DGRP lines with measured female lifespan.
+The keep file contains matching FID and IID values.
+
+This ensures that all samples entering the analysis have
+an observed phenotype.
+plink 
+  --bfile ../data/dgrp2_raw 
+  --keep ../data/lifespan_samples.keep 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan
+------------------------------------------------------------
+4. RETAIN SNP VARIANTS
+------------------------------------------------------------
+Restrict the dataset to single-nucleotide A/C/G/T variants.
+This removes indels and other non-SNP variant records.
+plink 
+  --bfile ../data/dgrp2_lifespan 
+  --allow-extra-chr 
+  --snps-only just-acgt 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_snps
+------------------------------------------------------------
+5. INITIAL GENOTYPE QUALITY CONTROL
+------------------------------------------------------------
+Generate variant- and sample-level QC statistics:
+
+.lmiss = proportion of missing genotypes per variant
+.imiss = proportion of missing genotypes per sample
+.frq   = allele frequencies and minor allele frequencies
+.het   = observed and expected heterozygosity statistics
+plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --missing 
+  --freq 
+  --het 
+  --out ../data/dgrp2_lifespan_qc
+------------------------------------------------------------
+6. FILTER VARIANTS BY MAF AND MISSINGNESS
+------------------------------------------------------------
+Apply variant-level QC thresholds:
+
+--maf 0.05: exclude variants with minor allele frequency < 5%.
+--geno 0.05: exclude variants with > 5% missing genotypes.
+
+These thresholds reduce rare variants and poorly genotyped
+markers before testing pairwise interactions.
+plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --maf 0.05 
+  --geno 0.05 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_qc05
+------------------------------------------------------------
+7. ASSESS SAMPLE-LEVEL MISSINGNESS AFTER VARIANT FILTERING
+------------------------------------------------------------
+Recalculate sample-level missingness in the filtered dataset.
+
+All 193 samples are retained for the analysis, including
+lines with relatively high missingness. This will be
+acknowledged when interpreting the results.
+plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --allow-extra-chr 
+  --missing 
+  --out ../data/dgrp2_lifespan_qc05_missing
+------------------------------------------------------------
+8. ATTACH FEMALE LIFESPAN PHENOTYPE
+------------------------------------------------------------
+Attach the quantitative female lifespan phenotype.
+
+The phenotype file contains:
+FID | IID | lifespan
+
+--pheno-name lifespan: identify the phenotype column.
+--allow-no-sex: retain samples with ambiguous sex codes.
+--allow-extra-chr: accept Drosophila chromosome names.
+plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --pheno ../data/lifespan_standard_female.txt 
+  --pheno-name lifespan 
+  --allow-extra-chr 
+  --allow-no-sex 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pheno
+------------------------------------------------------------
+9. RESTRICT ANALYSIS TO MAJOR AUTOSOMAL ARMS
+------------------------------------------------------------
+Retain chromosomes 2L, 2R, 3L, and 3R.
+
+Exclude chromosome 4 and chromosome 23 (the latter was
+not included in this autosomal analysis).
+plink 
+  --bfile ../data/dgrp2_lifespan_pheno 
+  --chr 2L 2R 3L 3R 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_autosomes
+------------------------------------------------------------
+10. LD PRUNING
+------------------------------------------------------------
+Perform LD pruning separately for each chromosome arm.
+
+--indep-pairwise 50 5 0.05:
+50 = sliding window of 50 consecutive SNPs
+5  = advance the window by 5 SNPs
+0.05 = LD threshold (r^2)
+
+SNPs in highly correlated pairs are removed to reduce
+redundancy and make the pairwise epistasis scan more
+computationally manageable.
+
+Separate chromosome-arm pruning prevents windows from
+spanning chromosome boundaries.
+for chr in 2L 2R 3L 3R
+do
+  plink 
+    --bfile ../data/dgrp2_lifespan_autosomes 
+    --chr "$chr" 
+    --allow-extra-chr 
+    --indep-pairwise 50 5 0.05 
+    --out "../data/prune_${chr}"
+done
+------------------------------------------------------------
+11. COMBINE RETAINED SNP LISTS
+------------------------------------------------------------
+Combine the independently pruned SNP lists from all four
+chromosome arms into one list.
+cat 
+  ../data/prune_2L.prune.in 
+  ../data/prune_2R.prune.in 
+  ../data/prune_3L.prune.in 
+  ../data/prune_3R.prune.in \
+
+../data/dgrp2_lifespan_pruned.snplist
+
+------------------------------------------------------------
+12. CREATE FINAL LD-PRUNED DATASET
+------------------------------------------------------------
+Extract the retained SNPs from the autosomal dataset.
+
+The resulting dataset retains the genotype information,
+sample IDs, and attached lifespan phenotype.
+plink 
+  --bfile ../data/dgrp2_lifespan_autosomes 
+  --extract ../data/dgrp2_lifespan_pruned.snplist 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pruned
+------------------------------------------------------------
+13. FINAL DATASET SUMMARY
+------------------------------------------------------------
+Report the number of retained SNPs and samples.
+echo "Final number of SNPs:"
+wc -l ../data/dgrp2_lifespan_pruned.bim
+echo "Final number of samples:"
+wc -l ../data/dgrp2_lifespan_pruned.fam
+echo "Chromosome distribution:"
+awk '{print $1}' ../data/dgrp2_lifespan_pruned.bim | sort | uniq -c
+echo "PLINK genotype preparation complete."
+A few methodological notes
+There are three things I'd make explicit in your project methods.
+
+Sample missingness: You retained all 193 lines, despite some having relatively high missingness. This is a deliberate decision, not an oversight.
+
+LD pruning: Your final threshold is (r^2 = 0.05), with 50-SNP windows and a five-SNP step. You retained 36,476 SNPs in the comparison you reported.
+
+Scope: This is an autosomal analysis of chromosome arms 2L, 2R, 3L and 3R, not a whole-genome analysis.
+
+
+One technical caveat: --indep-pairwise 50 5 0.05 uses a 50-variant window, not a physical distance window. That means the physical size of each window varies with local SNP density.
+Where we are now
+
+  **Final dataset**
+  
+    
+      
+      SNPs
+    
+    
+      
+      DGRP lines
+    
+  
+  
+  Four autosomal arms · Female lifespan phenotype · MAF ≥ 0.05 · Variant missingness ≤ 0.05 · LD threshold 0.05
+One important next step before the actual scan: we should verify PLINK 1.9's quantitative-trait epistasis implementation and how it handles the 193 samples, missing genotypes, and chromosome-pair testing. We should also benchmark a small subset of SNPs before committing to the full scan. That is the last preparation stage before running the epistasis analysis.
+
+You:
+can you write it as a .sh script with teh annotations commented out?
+
+ChatGPT:
+Absolutely. Here's the complete script formatted as a Bash .sh file, with all explanations retained as comments. You can save it as prepare_dgrp2_epistasis.sh.
+#!/bin/bash
+============================================================
+DGRP2 PAIRWISE EPISTASIS ANALYSIS
+Genotype preparation and quality control using PLINK 1.9
+
+Phenotype: Female lifespan (Lifespan_standard_female)
+Samples:   193 DGRP lines
+Genome:    D. melanogaster autosomes 2L, 2R, 3L, 3R
+
+Final output: LD-pruned genotype dataset
+============================================================
+------------------------------------------------------------
+1. SET UP PLINK
+------------------------------------------------------------
+Install PLINK 1.9 if it is not already available.
+cd ~/P00_Final_Project/BIOM5350_final_project/software
+wget https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20241022.zip
+unzip -o plink_linux_x86_64_20241022.zip
+chmod +x plink
+Add PLINK to PATH (only necessary once).
+Uncomment the following line if PLINK is not already in PATH.
+echo 'export PATH="$HOME/P00_Final_Project/BIOM5350_final_project/software:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+plink --version
+------------------------------------------------------------
+2. CONVERT VCF TO PLINK BINARY FORMAT
+------------------------------------------------------------
+Convert the original DGRP2 VCF into PLINK binary format:
+.bed = genotype data
+.bim = variant information
+.fam = sample information
+
+--double-id: use the VCF sample ID as both FID and IID.
+--allow-extra-chr: permit Drosophila chromosome names.
+cd ~/P00_Final_Project/BIOM5350_final_project/code
+plink 
+  --vcf ../data/dgrp2.vcf.gz 
+  --double-id 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_raw
+------------------------------------------------------------
+3. RETAIN SAMPLES WITH AVAILABLE PHENOTYPE DATA
+------------------------------------------------------------
+Keep only DGRP lines with measured female lifespan.
+The keep file contains matching FID and IID values.
+
+This ensures that all samples entering the analysis have
+an observed phenotype.
+plink 
+  --bfile ../data/dgrp2_raw 
+  --keep ../data/lifespan_samples.keep 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan
+------------------------------------------------------------
+4. RETAIN SNP VARIANTS
+------------------------------------------------------------
+Restrict the dataset to single-nucleotide A/C/G/T variants.
+This removes indels and other non-SNP variant records.
+plink 
+  --bfile ../data/dgrp2_lifespan 
+  --allow-extra-chr 
+  --snps-only just-acgt 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_snps
+------------------------------------------------------------
+5. INITIAL GENOTYPE QUALITY CONTROL
+------------------------------------------------------------
+Generate variant- and sample-level QC statistics:
+
+.lmiss = proportion of missing genotypes per variant
+.imiss = proportion of missing genotypes per sample
+.frq   = allele frequencies and minor allele frequencies
+.het   = observed and expected heterozygosity statistics
+plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --missing 
+  --freq 
+  --het 
+  --out ../data/dgrp2_lifespan_qc
+------------------------------------------------------------
+6. FILTER VARIANTS BY MAF AND MISSINGNESS
+------------------------------------------------------------
+Apply variant-level QC thresholds:
+
+--maf 0.05: exclude variants with minor allele frequency < 5%.
+--geno 0.05: exclude variants with > 5% missing genotypes.
+
+These thresholds reduce rare variants and poorly genotyped
+markers before testing pairwise interactions.
+plink 
+  --bfile ../data/dgrp2_lifespan_snps 
+  --allow-extra-chr 
+  --maf 0.05 
+  --geno 0.05 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_qc05
+------------------------------------------------------------
+7. ASSESS SAMPLE-LEVEL MISSINGNESS
+------------------------------------------------------------
+Recalculate sample-level missingness after variant filtering.
+
+All 193 samples are retained, including lines with relatively
+high missingness. This will be acknowledged when interpreting
+the results.
+plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --allow-extra-chr 
+  --missing 
+  --out ../data/dgrp2_lifespan_qc05_missing
+------------------------------------------------------------
+8. ATTACH FEMALE LIFESPAN PHENOTYPE
+------------------------------------------------------------
+Attach the quantitative female lifespan phenotype.
+
+The phenotype file contains:
+FID | IID | lifespan
+
+--pheno-name lifespan: identify the phenotype column.
+--allow-no-sex: retain samples with ambiguous sex codes.
+--allow-extra-chr: accept Drosophila chromosome names.
+plink 
+  --bfile ../data/dgrp2_lifespan_qc05 
+  --pheno ../data/lifespan_standard_female.txt 
+  --pheno-name lifespan 
+  --allow-extra-chr 
+  --allow-no-sex 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pheno
+------------------------------------------------------------
+9. RESTRICT ANALYSIS TO MAJOR AUTOSOMAL ARMS
+------------------------------------------------------------
+Retain chromosomes 2L, 2R, 3L, and 3R.
+Exclude chromosome 4 and chromosome 23.
+plink 
+  --bfile ../data/dgrp2_lifespan_pheno 
+  --chr 2L 2R 3L 3R 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_autosomes
+------------------------------------------------------------
+10. LD PRUNING
+------------------------------------------------------------
+Perform LD pruning separately for each chromosome arm.
+
+--indep-pairwise 50 5 0.05:
+50 = sliding window of 50 consecutive SNPs
+5  = advance the window by 5 SNPs
+0.05 = LD threshold (r^2)
+
+SNPs in highly correlated pairs are removed to reduce
+redundancy and make the pairwise epistasis scan more
+computationally manageable.
+
+Separate chromosome-arm pruning prevents windows from
+spanning chromosome boundaries.
+for chr in 2L 2R 3L 3R
+do
+  plink 
+    --bfile ../data/dgrp2_lifespan_autosomes 
+    --chr "$chr" 
+    --allow-extra-chr 
+    --indep-pairwise 50 5 0.05 
+    --out "../data/prune_${chr}"
+done
+------------------------------------------------------------
+11. COMBINE RETAINED SNP LISTS
+------------------------------------------------------------
+Combine the independently pruned SNP lists from all four
+chromosome arms into one list.
+cat 
+  ../data/prune_2L.prune.in 
+  ../data/prune_2R.prune.in 
+  ../data/prune_3L.prune.in 
+  ../data/prune_3R.prune.in \
+
+../data/dgrp2_lifespan_pruned.snplist
+
+------------------------------------------------------------
+12. CREATE FINAL LD-PRUNED DATASET
+------------------------------------------------------------
+Extract the retained SNPs from the autosomal dataset.
+
+The resulting dataset retains genotype information,
+sample IDs, and the attached lifespan phenotype.
+plink 
+  --bfile ../data/dgrp2_lifespan_autosomes 
+  --extract ../data/dgrp2_lifespan_pruned.snplist 
+  --allow-extra-chr 
+  --make-bed 
+  --out ../data/dgrp2_lifespan_pruned
+------------------------------------------------------------
+13. FINAL DATASET SUMMARY
+------------------------------------------------------------
+Report the number of retained SNPs and samples.
+echo "Final number of SNPs:"
+wc -l ../data/dgrp2_lifespan_pruned.bim
+echo "Final number of samples:"
+wc -l ../data/dgrp2_lifespan_pruned.fam
+echo "Chromosome distribution:"
+awk '{print $1}' ../data/dgrp2_lifespan_pruned.bim | sort | uniq -c
+echo "PLINK genotype preparation complete."
+Save and run it with:
+chmod +x prepare_dgrp2_epistasis.sh
+./prepare_dgrp2_epistasis.sh
+
+Note: This script reruns the VCF conversion and all preparation steps from scratch, overwriting existing outputs with the same names.
+
+You:
+cool, now can we run the epigwas?
+
+ChatGPT:
+Yes. We're ready to move towards the analysis, but I want to distinguish two methods we discussed earlier because they have different requirements.
+
+EpiSlim/epiGWAS (the GitHub package you originally shared): tests interactions between a predefined target SNP and other SNPs. It uses a binary target genotype and a propensity-score approach.
+PLINK 1.9 epistasis: performs a target-free pairwise interaction scan, testing SNP pairs without requiring us to nominate a target SNP.
+
+We previously agreed to prioritise the second approach: a target-free scan of interactions associated with female lifespan, followed later by comparison with the published lifespan GWAS results.
+Our prepared dataset is ready for that workflow: 36,476 SNPs, 193 lines, and a quantitative lifespan phenotype.
+1. First, verify the final dataset
+You should have:
+../data/dgrp2_lifespan_pruned.bed
+../data/dgrp2_lifespan_pruned.bim
+../data/dgrp2_lifespan_pruned.fam
+
+Check:
+wc -l ../data/dgrp2_lifespan_pruned.bim
+wc -l ../data/dgrp2_lifespan_pruned.fam
+
+Expected: 36,476 SNPs and 193 lines.
+2. Run a small pilot scan
+I don't recommend immediately launching all 665 million pairwise tests. Instead, let's test 1,000 randomly selected SNPs first. That's approximately 500,000 pairwise tests, enough to check that PLINK runs correctly and estimate the computational cost.
+Create a pilot SNP list:
+shuf -n 1000 ../data/dgrp2_lifespan_pruned.snplist \
+  > ../data/epistasis_pilot.snplist
+
+Then run:
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --extract ../data/epistasis_pilot.snplist \
+  --allow-extra-chr \
+  --epistasis \
+  --epi1 0.0001 \
+  --out ../data/epistasis_pilot
+
+A few details:
+
+--epistasis runs the linear regression interaction test for your quantitative lifespan phenotype.
+--epi1 0.0001 sets the maximum p-value for a pair to appear in the main results file. This is the PLINK default.
+time reports how long the scan takes.
+Results will be written to .epi.qt and .epi.qt.summary.
+
+3. What happens after the pilot?
+If it runs successfully, we'll use its runtime to estimate the full scan and decide how to divide the work. PLINK supports distributing epistasis scans into separate jobs using --parallel. 
+There are two methodological limitations to keep in mind:
+
+PLINK's test evaluates additive allele-count-by-allele-count interactions. It does not test every possible form of genetic interaction.
+The --epistasis procedure does not provide the population-structure correction that a model with appropriate covariates or a genomic relationship matrix could provide. With 193 lines, we'll need to be cautious about interpreting associations.
+
+Let's run the 1,000-SNP pilot first. Send me the PLINK output and runtime, and we'll work out the full scan.
+
+You:
+why is it saying there are no phenotypes present? ~/P00_Final_Project/BIOM5350_final_project/code$ time plink 
+  --bfile ../data/dgrp2_lifespan_pruned 
+  --extract ../data/epistasis_pilot.snplist 
+  --allow-extra-chr 
+  --epistasis 
+  --epi1 0.0001 
+  --out ../data/epistasis_pilot
+PLINK v1.9.0-b.7.7 64-bit (22 Oct 2024)            cog-genomics.org/plink/1.9/
+(C) 2005-2024 Shaun Purcell, Christopher Chang   GNU General Public License v3
+Logging to ../data/epistasis_pilot.log.
+Options in effect:
+  --allow-extra-chr
+  --bfile ../data/dgrp2_lifespan_pruned
+  --epi1 0.0001
+  --epistasis
+  --extract ../data/epistasis_pilot.snplist
+  --out ../data/epistasis_pilot
+64293 MB RAM detected; reserving 32146 MB for main workspace.
+36476 variants loaded from .bim file.
+193 people (0 males, 0 females, 193 ambiguous) loaded from .fam.
+Ambiguous sex IDs written to ../data/epistasis_pilot.nosex .
+193 phenotype values loaded from .fam.
+--extract: 1000 variants remaining.
+Warning: Ignoring phenotypes of missing-sex samples.  If you don't want those
+phenotypes to be ignored, use the --allow-no-sex flag.
+Using up to 15 threads (change this with --threads).
+Before main variant filters, 193 founders and 0 nonfounders present.
+Calculating allele frequencies... done.
+Total genotyping rate is 0.964326.
+1000 variants and 193 people pass filters and QC.
+Note: No phenotypes present.
+Segmentation fault         (core dumped) plink --bfile ../data/dgrp2_lifespan_pruned --extract ../data/epistasis_pilot.snplist --allow-extra-chr --epistasis --epi1 0.0001 --out ../data/epistasis_pilot
+real    0m11.581s
+user    0m5.993s
+sys     0m5.382s
+
+ChatGPT:
+The key line is this warning:
+Warning: Ignoring phenotypes of missing-sex samples.
+If you don't want those phenotypes to be ignored, use the --allow-no-sex flag.
+
+PLINK has loaded all 193 phenotype values, but because every sample has ambiguous sex in the .fam file, it is discarding them before the analysis. That's why it subsequently reports:
+Note: No phenotypes present.
+
+This is a consequence of how the samples were encoded, not missing lifespan values. Your .fam file has 0 in the sex column for all samples, which is normal when sex information wasn't supplied.
+Add --allow-no-sex to the command:
+time plink \
+  --bfile ../data/dgrp2_lifespan_pruned \
+  --extract ../data/epistasis_pilot.snplist \
+  --allow-extra-chr \
+  --allow-no-sex \
+  --epistasis \
+  --epi1 0.0001 \
+  --out ../data/epistasis_pilot
+
+PLINK explicitly documents this flag for retaining phenotypes when sample sex is unknown. 
+You should then see something like:
+193 phenotype values loaded from .fam.
+1000 variants and 193 people pass filters and QC.
+
+And importantly, you should not see the warning about ignoring phenotypes or No phenotypes present.
+The segmentation fault may have been triggered by PLINK reaching the epistasis calculation without any usable phenotype. Let's see whether adding this flag resolves it before investigating further.
+
+If you want, I can:
+
+Generate complete .sh script
+Add error checking and logging
+Create summary report generation step
