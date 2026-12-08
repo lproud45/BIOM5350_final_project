@@ -3,7 +3,9 @@ This github is for my BIOM 5350 final project
 
 The goal of this project is to run an epistatis GWAS on drosophila phenotypic data to determine if epistatic interactions between loci impact the lifespan of Drosophila in a common garden.
 
-Data used: VCF file form the Drosophila Genetics reference panel and the supplemental files from Nunez et al 2024 (https://doi-org.proxy.library.upenn.edu/10.1093/genetics/iyad207)
+Data used: VCF file form the Drosophila Genetics reference panel and the supplemental files from Nunez et al 2024 (https://doi-org.proxy.library.upenn.edu/10.1093/genetics/iyad207) 
+
+The code reads data from `/home/user/P00_Final_Project/BIOM5350_final_project/data/` but i have copied that directory into /P00_Final_Project_Data As such, file paths can be switched to `/home/user/P00_Final_Project_Data/data` 
 
 The AI_use_disclosure document states that I used Chat GPT-6 to develop the code for this project
 
