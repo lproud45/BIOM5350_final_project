@@ -1,48 +1,33 @@
+#### Written by Luke Proud 12/8/2026
+### this script downloads the PLINK software (https://www.cog-genomics.org/plink/)
+#### It also creates the genotype matrix, does quality control (filters for MAF and missingness), applys pruning to reduce linkage between loci, Then runs the epistatis scan using PLINK, at the end it creates a genotype matrix for the 5 SNPs that are significant in the epiGWAS
+
+### creates folder to install plink
+cd /home/user/P00_Final_Project/BIOM5350_final_project/software
+# Download the Linux 64-bit PLINK 1.9 binary
+wget https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20241022.zip
+# Unzip
+unzip plink_linux_x86_64_20241022.zip
+# Make executable
+chmod +x plink
+./plink --version
+echo 'export PATH="$HOME/P00_Final_Project/BIOM5350_final_project/software:$PATH"' >> ~/.bashrc
+source ~/.bashrc
 
 
+
+##### convert VCF into input format for epiGWAS
 ### look at VCF
 zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM'
 zcat /home/user/P00_Final_Project/BIOM5350_final_project/data/dgrp2.vcf.gz | grep '^#CHROM' | awk '{print NF-9}'
 
-
-### install plink
-cd /home/user/P00_Final_Project/BIOM5350_final_project/software
-
-# Download the Linux 64-bit PLINK 1.9 binary
-wget https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20241022.zip
-
-# Unzip
-unzip plink_linux_x86_64_20241022.zip
-
-# Make executable
-chmod +x plink
-
-./plink --version
-
-
-echo 'export PATH="$HOME/P00_Final_Project/BIOM5350_final_project/software:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-
-##### convert VCF into input format for epiGWAS
-### old version
-#plink \
-#  --vcf ../data/dgrp2.vcf.gz \
-#  --double-id \
-#  --allow-extra-chr \
-#  --make-bed \
-#  --out ../data/dgrp2_raw
-#wc -l ../data/dgrp2_raw.fam
-#head ../data/dgrp2_raw.fam
-#head ../data/dgrp2_raw.bim
-
-#####  This version filters out samples for which i do not have genotypic data
+##### filters out samples for which I do not have genotypic data
 plink \
   --bfile ../data/dgrp2_raw \
   --keep ../data/lifespan_samples.keep \
   --allow-extra-chr \
   --make-bed \
   --out ../data/dgrp2_lifespan
-
 
 # Number of samples
 wc -l ../data/dgrp2_lifespan.fam
@@ -82,7 +67,7 @@ head ../data/dgrp2_lifespan_qc.het
 
 
 
-###### create a filtered genotype matix
+###### create a filtered genotype matix 
 plink \
   --bfile ../data/dgrp2_lifespan_snps \
   --allow-extra-chr \

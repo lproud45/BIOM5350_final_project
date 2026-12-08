@@ -1,6 +1,10 @@
+#### Written by Luke Proud 12/8/2026
+### this script runs a linear regression to assess the impact of the significant SNPs on the phenotype
+
+
 library(tidyverse)
 
-####### analysis of those SNPs using linear regression
+####### analysis of significant SNPs using linear regression
 
 geno <- read_table(
   "/home/user/P00_Final_Project/BIOM5350_final_project/data/top5_interaction_genotypes.raw",

@@ -1,3 +1,7 @@
+#### Written by Luke Proud 12/8/2026
+### this file generates a the figure from the Plink outputs
+### it also extracts the loci with pvalues that beat the bonferoni corrected p-value
+
 library(tidyverse)
 
 # Individual SNP-pair interaction results

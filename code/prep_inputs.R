@@ -1,3 +1,6 @@
+#### Written by Luke Proud 12/8/2026
+### This R script generates filtering files used to create the PLINK inputs
+
 ### libraries
 library(tidyverse)
 

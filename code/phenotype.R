@@ -1,3 +1,7 @@
+#### Written by Luke Proud 12/8/2026
+#### this script opens supplemental table 9 from Nunez et al 2024 (https://doi-org.proxy.library.upenn.edu/10.1093/genetics/iyad207)
+#### I then select a phenotype from the table and write it into the format used by Plink 1.9
+
 ### libraries
 library(tidyverse)
 
@@ -8,6 +12,7 @@ phenotypes <- readxl::read_excel("/home/user/P00_Final_Project/BIOM5350_final_pr
 sort(sapply(phenotypes[-c(1:2)], \(x) sum(!is.na(x) & trimws(x) != "NA" & trimws(x) != "")), decreasing = TRUE)
 
 #### selected phenotype: Lifespan_standard_female
+#### this phenotype was selected because it had most of the gentypes measured, is fitness related, and the original GWAS (PMID: 25922346) found no significant SNPs
 
 #### make phenotype table
 lifespan_data <- phenotypes %>%
